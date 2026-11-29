@@ -166,6 +166,9 @@ function saveShowAlts(showAlts: boolean) {
   }
 }
 
+// Guild rank 0 is the Guild Master, so ascending lists the guild from the top down.
+const defaultSort: RosterSort = { key: 'rank', direction: 'asc' }
+
 export function Roster() {
   const roster = useRosterData()
   const currentUser = useCurrentUser()
@@ -173,16 +176,16 @@ export function Roster() {
   const [className, setClassName] = useState('all')
   const [showAlts, setShowAlts] = useState(readShowAlts)
   const [search, setSearch] = useState('')
-  const [sort, setSort] = useState<RosterSort | null>(null)
+  const [sort, setSort] = useState<RosterSort>(defaultSort)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const closeDialog = () => setDialog(null)
   const canManage = currentUser.data?.isOfficer === true
 
   // Ascending, then descending, then back to the roster's default order.
   function toggleSort(key: SortKey) {
-    if (sort?.key !== key) setSort({ key, direction: 'asc' })
+    if (sort.key !== key) setSort({ key, direction: 'asc' })
     else if (sort.direction === 'asc') setSort({ key, direction: 'desc' })
-    else setSort(null)
+    else setSort(defaultSort)
   }
 
   const classes = useMemo(
