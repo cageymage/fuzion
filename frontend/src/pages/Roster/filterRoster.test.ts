@@ -175,27 +175,27 @@ describe('sortRoster', () => {
   describe('by rank', () => {
     const guildMaster: Character = { ...main, id: 'gm', rank: 'Guild Master', rankOrder: 0 }
     const veteran: Character = { ...main, id: 'vet', rank: 'Veteran', rankOrder: 4 }
-    const member: Character = { ...main, id: 'mem', rank: 'Member', rankOrder: 6 }
+    const initiate: Character = { ...main, id: 'ini', rank: 'Initiate', rankOrder: 6 }
     const unranked: Character = { ...main, id: 'none', rank: null, rankOrder: null }
 
     it('should order by rank number rather than rank name when ascending', () => {
-      const result = sortRoster([member, veteran, guildMaster], { key: 'rank', direction: 'asc' })
+      const result = sortRoster([initiate, veteran, guildMaster], { key: 'rank', direction: 'asc' })
 
-      expect(result.map((c) => c.id)).toEqual(['gm', 'vet', 'mem'])
+      expect(result.map((c) => c.id)).toEqual(['gm', 'vet', 'ini'])
     })
 
     it('should put the highest rank number first when descending', () => {
-      const result = sortRoster([guildMaster, member, veteran], { key: 'rank', direction: 'desc' })
+      const result = sortRoster([guildMaster, initiate, veteran], { key: 'rank', direction: 'desc' })
 
-      expect(result.map((c) => c.id)).toEqual(['mem', 'vet', 'gm'])
+      expect(result.map((c) => c.id)).toEqual(['ini', 'vet', 'gm'])
     })
 
     it('should keep characters without a rank last in both directions', () => {
-      const ascending = sortRoster([unranked, member, guildMaster], { key: 'rank', direction: 'asc' })
-      const descending = sortRoster([unranked, member, guildMaster], { key: 'rank', direction: 'desc' })
+      const ascending = sortRoster([unranked, initiate, guildMaster], { key: 'rank', direction: 'asc' })
+      const descending = sortRoster([unranked, initiate, guildMaster], { key: 'rank', direction: 'desc' })
 
-      expect(ascending.map((c) => c.id)).toEqual(['gm', 'mem', 'none'])
-      expect(descending.map((c) => c.id)).toEqual(['mem', 'gm', 'none'])
+      expect(ascending.map((c) => c.id)).toEqual(['gm', 'ini', 'none'])
+      expect(descending.map((c) => c.id)).toEqual(['ini', 'gm', 'none'])
     })
   })
 })

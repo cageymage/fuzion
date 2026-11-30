@@ -1456,7 +1456,7 @@ func TestUpdateCharacter_ReturnsBadRequest_WhenRaceIsNotPlayable(t *testing.T) {
 }
 
 func TestListRoster_ReturnsTheGuildRankName_WhenTheSyncHasSeenTheCharacter(t *testing.T) {
-	// given a Member and an Officer Alt the sync has placed in known ranks
+	// given an Initiate and an Officer Alt the sync has placed in known ranks
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
@@ -1473,7 +1473,7 @@ func TestListRoster_ReturnsTheGuildRankName_WhenTheSyncHasSeenTheCharacter(t *te
 	var characters []characterJSON
 	resp.DecodeJSON(t, &characters)
 	want := []characterJSON{
-		{ID: "22222222-2222-2222-2222-222222222222", Name: "Brannock", SecondaryName: "Ironhide", Realm: "Emberreach", Class: "Warrior", Role: strPtr("tank"), IsMain: true, Rank: strPtr("Member"), RankOrder: intPtr(6), CreatedAt: "2026-09-01T12:00:00Z"},
+		{ID: "22222222-2222-2222-2222-222222222222", Name: "Brannock", SecondaryName: "Ironhide", Realm: "Emberreach", Class: "Warrior", Role: strPtr("tank"), IsMain: true, Rank: strPtr("Initiate"), RankOrder: intPtr(6), CreatedAt: "2026-09-01T12:00:00Z"},
 		{ID: "11111111-1111-1111-1111-111111111111", Name: "Aeliana", SecondaryName: "Dawnsong", Realm: "Emberreach", Class: "Priest", Role: strPtr("healer"), IsMain: false, Rank: strPtr("Officer Alt"), RankOrder: intPtr(3), CreatedAt: "2026-09-01T12:00:00Z"},
 	}
 	if diff := cmp.Diff(want, characters); diff != "" {

@@ -15,7 +15,7 @@ var guildRanks = []struct {
 	{name: "Officer Alt", alt: true},
 	{name: "Veteran"},
 	{name: "Alt", alt: true},
-	{name: "Member"},
+	{name: "Initiate"},
 }
 
 // rankName is nil for characters the sync has never seen, and "Rank N" for a rank
