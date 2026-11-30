@@ -497,9 +497,9 @@ describe('Roster sorting and search', () => {
 
   it('should return to the rank order when the Level header is clicked three times', async () => {
     const officerLow: Character = { ...low, rank: 'Officer', rankOrder: 1 }
-    const memberHigh: Character = { ...high, rank: 'Member', rankOrder: 6 }
+    const initiateHigh: Character = { ...high, rank: 'Initiate', rankOrder: 6 }
     const veteranMid: Character = { ...mid, rank: 'Veteran', rankOrder: 4 }
-    server.use(http.get('/api/roster', () => HttpResponse.json([memberHigh, officerLow, veteranMid])))
+    server.use(http.get('/api/roster', () => HttpResponse.json([initiateHigh, officerLow, veteranMid])))
     const user = userEvent.setup()
     renderWithProviders(<Roster />)
     await screen.findByText('Highbie')
@@ -529,28 +529,28 @@ describe('Roster sorting and search', () => {
   const guildMaster: Character = { ...ragnok, id: 'gm', name: 'Masterish', rank: 'Guild Master', rankOrder: 0 }
   const veteran: Character = { ...ragnok, id: 'vet', name: 'Vetish', rank: 'Veteran', rankOrder: 4 }
   const officer: Character = { ...ragnok, id: 'off', name: 'Officerish', rank: 'Officer', rankOrder: 1 }
-  const member: Character = { ...ragnok, id: 'mem', name: 'Memberish', rank: 'Member', rankOrder: 6 }
+  const initiate: Character = { ...ragnok, id: 'ini', name: 'Initiateish', rank: 'Initiate', rankOrder: 6 }
   const unranked: Character = { ...ragnok, id: 'hand', name: 'Handish', rank: null, rankOrder: null }
 
   it('should sort the table by rank number with the Guild Master first when the roster loads', async () => {
-    server.use(http.get('/api/roster', () => HttpResponse.json([member, unranked, veteran, guildMaster, officer])))
+    server.use(http.get('/api/roster', () => HttpResponse.json([initiate, unranked, veteran, guildMaster, officer])))
 
     renderWithProviders(<Roster />)
     await screen.findByText('Vetish')
 
-    expect(rowNames()).toEqual(['Masterish', 'Officerish', 'Vetish', 'Memberish', 'Handish'])
+    expect(rowNames()).toEqual(['Masterish', 'Officerish', 'Vetish', 'Initiateish', 'Handish'])
     expect(screen.getByRole('columnheader', { name: /Rank/ })).toHaveAttribute('aria-sort', 'ascending')
   })
 
   it('should sort the table from the lowest rank, keeping unranked characters last, when the Rank header is clicked', async () => {
-    server.use(http.get('/api/roster', () => HttpResponse.json([member, unranked, veteran, guildMaster, officer])))
+    server.use(http.get('/api/roster', () => HttpResponse.json([initiate, unranked, veteran, guildMaster, officer])))
     const user = userEvent.setup()
     renderWithProviders(<Roster />)
     await screen.findByText('Vetish')
 
     await user.click(screen.getByRole('button', { name: /Rank/ }))
 
-    expect(rowNames()).toEqual(['Memberish', 'Vetish', 'Officerish', 'Masterish', 'Handish'])
+    expect(rowNames()).toEqual(['Initiateish', 'Vetish', 'Officerish', 'Masterish', 'Handish'])
     expect(screen.getByRole('columnheader', { name: /Rank/ })).toHaveAttribute('aria-sort', 'descending')
   })
 

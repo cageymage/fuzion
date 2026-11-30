@@ -290,8 +290,8 @@ func TestSyncBlizzardRoster_SkipsMembersAndRecordsIt_WhenClassIsNotSupported(t *
 	// given a guild with a retail-only Death Knight and a level beyond the site's cap
 	db := testutil.DB(t)
 	fake := newFakeBlizzardRoster(t,
-		fakeMember{name: "Grimblade", surname: "Stoneback", class: deathKnight, race: 1, level: 90, rank: memberRank},
-		fakeMember{name: "Overleveled", surname: "Stoneback", class: mage, race: 1, level: 90, rank: memberRank},
+		fakeMember{name: "Grimblade", surname: "Stoneback", class: deathKnight, race: 1, level: 90, rank: initiateRank},
+		fakeMember{name: "Overleveled", surname: "Stoneback", class: mage, race: 1, level: 90, rank: initiateRank},
 	)
 
 	// when the roster sync runs
@@ -302,7 +302,7 @@ func TestSyncBlizzardRoster_SkipsMembersAndRecordsIt_WhenClassIsNotSupported(t *
 		t.Fatalf("sync: %v", err)
 	}
 	want := []syncedCharacter{
-		{Name: "Overleveled", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), GuildRank: intPtr(memberRank)},
+		{Name: "Overleveled", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), GuildRank: intPtr(initiateRank)},
 	}
 	if diff := cmp.Diff(want, syncedCharacters(t, db)); diff != "" {
 		t.Errorf("unexpected characters (-want +got):\n%s", diff)
@@ -448,7 +448,7 @@ const (
 	officerAltRank  = 3
 	veteranRank     = 4
 	altRank         = 5
-	memberRank      = 6
+	initiateRank      = 6
 )
 
 func TestSyncBlizzardRoster_ImportsAltAndOfficerAltRanksAsAlts_WhenBlizzardListsEveryRank(t *testing.T) {
@@ -461,7 +461,7 @@ func TestSyncBlizzardRoster_ImportsAltAndOfficerAltRanksAsAlts_WhenBlizzardLists
 		fakeMember{name: "Spareboots", surname: "Stoneback", class: druid, race: 1, level: 60, rank: officerAltRank},
 		fakeMember{name: "Oldguard", surname: "Stoneback", class: paladin, race: 1, level: 60, rank: veteranRank},
 		fakeMember{name: "Twinkalt", surname: "Stoneback", class: druid, race: 1, level: 60, rank: altRank},
-		fakeMember{name: "Raider", surname: "Stoneback", class: mage, race: 1, level: 60, rank: memberRank},
+		fakeMember{name: "Raider", surname: "Stoneback", class: mage, race: 1, level: 60, rank: initiateRank},
 	)
 
 	// when the roster sync runs
@@ -475,7 +475,7 @@ func TestSyncBlizzardRoster_ImportsAltAndOfficerAltRanksAsAlts_WhenBlizzardLists
 		{Name: "Greeter", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(recruiterRank)},
 		{Name: "Guildlord", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Warrior", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(guildMasterRank)},
 		{Name: "Oldguard", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Paladin", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(veteranRank)},
-		{Name: "Raider", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(memberRank)},
+		{Name: "Raider", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(initiateRank)},
 		{Name: "Shotcaller", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(officerRank)},
 		{Name: "Spareboots", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Druid", IsMain: false, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(officerAltRank)},
 		{Name: "Twinkalt", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Druid", IsMain: false, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(altRank)},
@@ -513,14 +513,14 @@ func TestSyncBlizzardRoster_MakesCharacterAMain_WhenItMovesOutOfAnAltRank(t *tes
 	}
 
 	// when a sync lists the character in the Member rank
-	err := newFakeBlizzardRoster(t, fakeMember{name: "Raider", surname: "Stoneback", class: mage, race: 1, level: 60, rank: memberRank}).runSync(db)
+	err := newFakeBlizzardRoster(t, fakeMember{name: "Raider", surname: "Stoneback", class: mage, race: 1, level: 60, rank: initiateRank}).runSync(db)
 
 	// then I expect the character to become a main
 	if err != nil {
 		t.Fatalf("second sync: %v", err)
 	}
 	want := []syncedCharacter{
-		{Name: "Raider", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(memberRank)},
+		{Name: "Raider", SecondaryName: "Stoneback", Realm: "Emberreach", Class: "Mage", IsMain: true, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(initiateRank)},
 	}
 	if diff := cmp.Diff(want, syncedCharacters(t, db)); diff != "" {
 		t.Errorf("unexpected characters (-want +got):\n%s", diff)
@@ -578,8 +578,8 @@ func TestSyncBlizzardRoster_TreatsSameNameWithDifferentSurnamesAsSeparateCharact
 	// given a Blizzard guild with two characters that share a first name
 	db := testutil.DB(t)
 	fake := newFakeBlizzardRoster(t,
-		fakeMember{name: "Kirk", surname: "Fel", class: warrior, race: 1, level: 11, rank: memberRank},
-		fakeMember{name: "Kirk", surname: "Smash", class: warrior, race: 1, level: 1, rank: memberRank},
+		fakeMember{name: "Kirk", surname: "Fel", class: warrior, race: 1, level: 11, rank: initiateRank},
+		fakeMember{name: "Kirk", surname: "Smash", class: warrior, race: 1, level: 1, rank: initiateRank},
 	)
 
 	// when the roster sync runs
@@ -590,8 +590,8 @@ func TestSyncBlizzardRoster_TreatsSameNameWithDifferentSurnamesAsSeparateCharact
 		t.Fatalf("sync: %v", err)
 	}
 	want := []syncedCharacter{
-		{Name: "Kirk", SecondaryName: "Fel", Realm: "Emberreach", Class: "Warrior", IsMain: true, Race: strPtr("Human"), Level: intPtr(11), GuildRank: intPtr(memberRank)},
-		{Name: "Kirk", SecondaryName: "Smash", Realm: "Emberreach", Class: "Warrior", IsMain: true, Race: strPtr("Human"), Level: intPtr(1), GuildRank: intPtr(memberRank)},
+		{Name: "Kirk", SecondaryName: "Fel", Realm: "Emberreach", Class: "Warrior", IsMain: true, Race: strPtr("Human"), Level: intPtr(11), GuildRank: intPtr(initiateRank)},
+		{Name: "Kirk", SecondaryName: "Smash", Realm: "Emberreach", Class: "Warrior", IsMain: true, Race: strPtr("Human"), Level: intPtr(1), GuildRank: intPtr(initiateRank)},
 	}
 	if diff := cmp.Diff(want, syncedCharacters(t, db)); diff != "" {
 		t.Errorf("unexpected characters (-want +got):\n%s", diff)
@@ -604,7 +604,7 @@ func TestSyncBlizzardRoster_FillsInSurname_WhenCharacterHasThePlaceholderSeconda
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, realm, class, role, raid_team)
 		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Unset', 'Emberreach', 'Warrior', 'tank', 'Team 1')`)
-	fake := newFakeBlizzardRoster(t, fakeMember{name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: memberRank})
+	fake := newFakeBlizzardRoster(t, fakeMember{name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -615,7 +615,7 @@ func TestSyncBlizzardRoster_FillsInSurname_WhenCharacterHasThePlaceholderSeconda
 	}
 	team1 := "Team 1"
 	want := []syncedCharacter{
-		{Name: "Tankard", SecondaryName: "Ironhide", Realm: "Emberreach", Class: "Warrior", Role: strPtr("tank"), IsMain: true, RaidTeam: &team1, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(memberRank)},
+		{Name: "Tankard", SecondaryName: "Ironhide", Realm: "Emberreach", Class: "Warrior", Role: strPtr("tank"), IsMain: true, RaidTeam: &team1, Race: strPtr("Human"), Level: intPtr(60), GuildRank: intPtr(initiateRank)},
 	}
 	if diff := cmp.Diff(want, syncedCharacters(t, db)); diff != "" {
 		t.Errorf("unexpected characters (-want +got):\n%s", diff)
@@ -626,14 +626,14 @@ func TestSyncBlizzardRoster_MarksOnlyTheMissingSurnameAsLeft_WhenAnotherCharacte
 	// given two characters named Kirk imported by a first sync
 	db := testutil.DB(t)
 	if err := newFakeBlizzardRoster(t,
-		fakeMember{name: "Kirk", surname: "Fel", class: warrior, race: 1, level: 11, rank: memberRank},
-		fakeMember{name: "Kirk", surname: "Smash", class: warrior, race: 1, level: 1, rank: memberRank},
+		fakeMember{name: "Kirk", surname: "Fel", class: warrior, race: 1, level: 11, rank: initiateRank},
+		fakeMember{name: "Kirk", surname: "Smash", class: warrior, race: 1, level: 1, rank: initiateRank},
 	).runSync(db); err != nil {
 		t.Fatalf("first sync: %v", err)
 	}
 
 	// when a later sync lists only Kirk Fel
-	err := newFakeBlizzardRoster(t, fakeMember{name: "Kirk", surname: "Fel", class: warrior, race: 1, level: 11, rank: memberRank}).runSync(db)
+	err := newFakeBlizzardRoster(t, fakeMember{name: "Kirk", surname: "Fel", class: warrior, race: 1, level: 11, rank: initiateRank}).runSync(db)
 
 	// then I expect only Kirk Smash marked as having left
 	if err != nil {
@@ -741,8 +741,8 @@ func TestSyncRoster_KeepsSpecAndRole_WhenSetByMember(t *testing.T) {
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, realm, class, spec, role, spec2, role2, is_main, level, guild_rank)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Ironhide', 'Emberreach', 'Warrior', 'Protection', 'tank', 'Fury', 'dps', true, 60, $1)`, memberRank)
-	fake := newFakeBlizzardRoster(t, fakeMember{name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: memberRank})
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Ironhide', 'Emberreach', 'Warrior', 'Protection', 'tank', 'Fury', 'dps', true, 60, $1)`, initiateRank)
+	fake := newFakeBlizzardRoster(t, fakeMember{name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -798,7 +798,7 @@ func TestSyncRoster_ClosesOpenRankRequest_WhenTheCharacterMovedIntoTheRequestedR
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, is_main, guild_rank)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Ironhide', 'Warrior', true, $1)`, memberRank)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Ironhide', 'Warrior', true, $1)`, initiateRank)
 	insertRankRequest(t, db, "11111111-1111-1111-1111-111111111111", "to_alt")
 	fake := newFakeBlizzardRoster(t, fakeMember{name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: altRank})
 
@@ -890,9 +890,9 @@ func TestSyncRoster_RenamesTheCharacterInPlace_WhenItsBlizzardIDMatchesACharacte
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, realm, class, spec, role, is_main, raid_team, level, guild_rank, blizzard_id, user_id)
 		VALUES ('11111111-1111-1111-1111-111111111111', 'Ronnie', 'Jeremy', 'Emberreach', 'Warrior', 'Protection', 'tank', true,
-		        'Team Alpha', 60, $1, 42, '88888888-8888-8888-8888-888888888888')`, memberRank)
+		        'Team Alpha', 60, $1, 42, '88888888-8888-8888-8888-888888888888')`, initiateRank)
 	insertRankRequest(t, db, "11111111-1111-1111-1111-111111111111", "to_alt")
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 42, name: "Thorns", surname: "Star", class: warrior, race: 1, level: 60, rank: memberRank})
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 42, name: "Thorns", surname: "Star", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -941,8 +941,8 @@ func TestSyncRoster_StoresTheBlizzardID_WhenACharacterWithoutOneMatchesByName(t 
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, is_main, guild_rank)
-		VALUES (gen_random_uuid(), 'Tankard', 'Ironhide', 'Warrior', true, $1)`, memberRank)
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 7, name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: memberRank})
+		VALUES (gen_random_uuid(), 'Tankard', 'Ironhide', 'Warrior', true, $1)`, initiateRank)
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 7, name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -960,7 +960,7 @@ func TestSyncRoster_StoresTheBlizzardID_WhenACharacterWithoutOneMatchesByName(t 
 func TestSyncRoster_InsertsTheCharacterWithItsBlizzardID_WhenNeitherItsIDNorItsNameIsStored(t *testing.T) {
 	// given an empty roster and Blizzard listing Newbie Rookie with ID 9
 	db := testutil.DB(t)
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 9, name: "Newbie", surname: "Rookie", class: warrior, race: 1, level: 10, rank: memberRank})
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 9, name: "Newbie", surname: "Rookie", class: warrior, race: 1, level: 10, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -980,8 +980,8 @@ func TestSyncRoster_MarksTheCharacterAsLeft_WhenItsBlizzardIDNoLongerAppears(t *
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, is_main, guild_rank, blizzard_id)
-		VALUES (gen_random_uuid(), 'Tankard', 'Ironhide', 'Warrior', true, $1, 7)`, memberRank)
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 9, name: "Newbie", surname: "Rookie", class: warrior, race: 1, level: 10, rank: memberRank})
+		VALUES (gen_random_uuid(), 'Tankard', 'Ironhide', 'Warrior', true, $1, 7)`, initiateRank)
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 9, name: "Newbie", surname: "Rookie", class: warrior, race: 1, level: 10, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -1005,8 +1005,8 @@ func TestSyncRoster_ReplacesTheBlizzardID_WhenACharacterWithTheSameNameHasANewID
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, raid_team, is_main, guild_rank, blizzard_id)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Ironhide', 'Warrior', 'Team Alpha', true, $1, 7)`, memberRank)
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 8, name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: memberRank})
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Tankard', 'Ironhide', 'Warrior', 'Team Alpha', true, $1, 7)`, initiateRank)
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 8, name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -1026,11 +1026,11 @@ func TestSyncRoster_SkipsTheRename_WhenAnotherCharacterAlreadyHasTheNewName(t *t
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, is_main, guild_rank, blizzard_id)
-		VALUES (gen_random_uuid(), 'Ronnie', 'Jeremy', 'Warrior', true, $1, 42)`, memberRank)
+		VALUES (gen_random_uuid(), 'Ronnie', 'Jeremy', 'Warrior', true, $1, 42)`, initiateRank)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, is_main)
 		VALUES (gen_random_uuid(), 'Thorns', 'Star', 'Warrior', true)`)
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 42, name: "Thorns", surname: "Star", class: warrior, race: 1, level: 60, rank: memberRank})
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 42, name: "Thorns", surname: "Star", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
@@ -1058,10 +1058,10 @@ func TestSyncRoster_KeepsTheRenamedCharactersRow_WhenANewCharacterWithItsOldName
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, raid_team, is_main, guild_rank, blizzard_id)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Bob', 'Stone', 'Warrior', 'Team Alpha', true, $1, 1)`, memberRank)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Bob', 'Stone', 'Warrior', 'Team Alpha', true, $1, 1)`, initiateRank)
 	fake := newFakeBlizzardRoster(t,
-		fakeMember{id: 2, name: "Bob", surname: "Stone", class: warrior, race: 1, level: 10, rank: memberRank},
-		fakeMember{id: 1, name: "Robert", surname: "Stone", class: warrior, race: 1, level: 60, rank: memberRank},
+		fakeMember{id: 2, name: "Bob", surname: "Stone", class: warrior, race: 1, level: 10, rank: initiateRank},
+		fakeMember{id: 1, name: "Robert", surname: "Stone", class: warrior, race: 1, level: 60, rank: initiateRank},
 	)
 
 	// when the roster sync runs
@@ -1090,10 +1090,10 @@ func TestSyncRoster_KeepsTheRenamedCharactersRow_WhenANewCharacterWithItsOldName
 	db := testutil.DB(t)
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, raid_team, is_main, guild_rank, blizzard_id)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Bob', 'Stone', 'Warrior', 'Team Alpha', true, $1, 1)`, memberRank)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Bob', 'Stone', 'Warrior', 'Team Alpha', true, $1, 1)`, initiateRank)
 	fake := newFakeBlizzardRoster(t,
-		fakeMember{id: 1, name: "Robert", surname: "Stone", class: warrior, race: 1, level: 60, rank: memberRank},
-		fakeMember{id: 2, name: "Bob", surname: "Stone", class: warrior, race: 1, level: 10, rank: memberRank},
+		fakeMember{id: 1, name: "Robert", surname: "Stone", class: warrior, race: 1, level: 60, rank: initiateRank},
+		fakeMember{id: 2, name: "Bob", surname: "Stone", class: warrior, race: 1, level: 10, rank: initiateRank},
 	)
 
 	// when the roster sync runs
@@ -1122,8 +1122,8 @@ func TestSyncRoster_StoresTheBlizzardIDOnTheExactlyCasedRow_WhenTwoRowsDifferOnl
 	db.MustExec(`
 		INSERT INTO characters (id, name, secondary_name, class, is_main, guild_rank)
 		VALUES (gen_random_uuid(), 'Tankard', 'Ironhide', 'Warrior', true, $1),
-		       (gen_random_uuid(), 'tankard', 'ironhide', 'Warrior', true, $1)`, memberRank)
-	fake := newFakeBlizzardRoster(t, fakeMember{id: 7, name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: memberRank})
+		       (gen_random_uuid(), 'tankard', 'ironhide', 'Warrior', true, $1)`, initiateRank)
+	fake := newFakeBlizzardRoster(t, fakeMember{id: 7, name: "Tankard", surname: "Ironhide", class: warrior, race: 1, level: 60, rank: initiateRank})
 
 	// when the roster sync runs
 	err := fake.runSync(db)
