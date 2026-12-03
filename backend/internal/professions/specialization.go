@@ -23,6 +23,7 @@ var (
 
 const (
 	sourceBlizzard = "blizzard"
+	sourceQuest    = "quest"
 	sourceManual   = "manual"
 )
 
@@ -38,6 +39,25 @@ var blizzardSpecializations = map[string]string{
 	"Gnomish Engineer": "Gnomish",
 	"Goblin Engineer":  "Goblin",
 }
+
+type questSpecialization struct {
+	Profession     string
+	Specialization string
+}
+
+// Forever lists each specialization quest under two ids, the Classic one and its own, and
+// a character who completed it has both. Blizzard's professions response never names a
+// blacksmith's specialization, so these quests are the only record of it.
+var specializationQuests = map[int]questSpecialization{
+	5301:  {"Blacksmithing", "Armorsmith"},
+	85712: {"Blacksmithing", "Armorsmith"},
+	5302:  {"Blacksmithing", "Weaponsmith"},
+	82665: {"Blacksmithing", "Weaponsmith"},
+}
+
+// The specialization quests cannot be taken below this skill, so a character under it has
+// none worth asking Blizzard for.
+const specializationQuestMinSkill = 200
 
 // specializationFromBlizzard returns false when the site does not know the name.
 func specializationFromBlizzard(profession, reported string) (string, bool) {
@@ -120,13 +140,14 @@ func (r *Repo) specializationTarget(ctx context.Context, id uuid.UUID) (speciali
 }
 
 // setManualSpecialization writes only while the row is still the profession the value was
-// checked against and no sync has stored a Blizzard value.
+// checked against and no sync has stored a Blizzard value. Clearing keeps the 'manual'
+// source so the sync does not fill the specialization back in from quests.
 func (r *Repo) setManualSpecialization(ctx context.Context, id uuid.UUID, profession string, specialization *string) (Profession, error) {
 	const query = `
 		WITH p AS (
 			UPDATE professions SET
 				specialization        = $3::text,
-				specialization_source = CASE WHEN $3::text IS NULL THEN NULL ELSE '` + sourceManual + `' END
+				specialization_source = '` + sourceManual + `'
 			WHERE id = $1 AND profession = $2
 			  AND specialization_source IS DISTINCT FROM '` + sourceBlizzard + `'
 			RETURNING id, character_id, profession, skill_level, specialization, specialization_source

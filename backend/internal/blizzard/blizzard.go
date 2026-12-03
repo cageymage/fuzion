@@ -240,8 +240,8 @@ type Recipe struct {
 
 // CharacterProfession is one profession a character knows. SkillPoints comes from the
 // highest tier, which on Forever is its only tier; Recipes spans all tiers. Specialization
-// is Blizzard's name for it and is empty when Blizzard reports none, which Forever appears
-// to do for some specialized crafters too.
+// is Blizzard's name for it and is empty when Blizzard reports none, which Forever does for
+// every specialized blacksmith and leatherworker.
 type CharacterProfession struct {
 	Name           string
 	SkillPoints    int
@@ -305,4 +305,42 @@ func (c *Client) CharacterProfessions(ctx context.Context, characterSlug string)
 		professions = append(professions, profession)
 	}
 	return professions, nil
+}
+
+// CompletedQuests returns the ids of every quest the character has completed. Blizzard
+// has no call for a single quest, so this is always the full list. characterSlug is
+// name-surname, lowercase. A character Blizzard has no profile for yields an error
+// wrapping ErrNotFound.
+func (c *Client) CompletedQuests(ctx context.Context, characterSlug string) ([]int, error) {
+	token, err := c.appToken(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("fetch blizzard app token: %w", err)
+	}
+
+	q := url.Values{}
+	q.Set("namespace", c.cfg.Namespace)
+	q.Set("locale", c.cfg.Locale)
+	endpoint := fmt.Sprintf("%s/profile/wow/character/%s/quests/completed?%s",
+		c.cfg.BaseURL, url.PathEscape(characterSlug), q.Encode())
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+
+	var body struct {
+		Quests []struct {
+			ID int `json:"id"`
+		} `json:"quests"`
+	}
+	if err := c.do(req, &body); err != nil {
+		return nil, fmt.Errorf("fetch completed quests of %s: %w", characterSlug, err)
+	}
+
+	ids := make([]int, 0, len(body.Quests))
+	for _, quest := range body.Quests {
+		ids = append(ids, quest.ID)
+	}
+	return ids, nil
 }

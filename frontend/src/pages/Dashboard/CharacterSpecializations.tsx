@@ -37,7 +37,10 @@ function SpecializationForm({ profession, fullName }: SpecializationFormProps) {
       aria-label={`${profession.profession} specialization for ${fullName}`}
     >
       <label className={styles.specField}>
-        <span>{profession.profession} specialization</span>
+        <span>
+          {profession.profession} specialization
+          {profession.specializationSource === 'quest' && ' (from completed quests)'}
+        </span>
         <select className={styles.select} value={value} onChange={(event) => setValue(event.target.value)}>
           <option value="">None</option>
           {specializationsOf(profession.profession).map((specialization) => (

@@ -387,6 +387,21 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('combobox', { name: 'Blacksmithing specialization' })).not.toBeInTheDocument()
   })
 
+  it('should offer the picker with the quest value selected when the specialization comes from completed quests', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(linkedMember)),
+      http.get('/api/me/characters', () =>
+        HttpResponse.json([smith({ specialization: 'Weaponsmith', specializationSource: 'quest' })]),
+      ),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const picker = await screen.findByRole('combobox', { name: 'Blacksmithing specialization (from completed quests)' })
+    expect(picker).toBeEnabled()
+    expect(picker).toHaveValue('Weaponsmith')
+  })
+
   it("should show the server's message when saving the specialization fails", async () => {
     server.use(
       http.get('/api/auth/me', () => HttpResponse.json(linkedMember)),

@@ -5,14 +5,15 @@ export interface ProfessionCharacter {
   class: string
 }
 
-export type SpecializationSource = 'blizzard' | 'manual'
+export type SpecializationSource = 'blizzard' | 'quest' | 'manual'
 
 export interface ProfessionEntry {
   id: string
   profession: string
   skillLevel: number
   specialization: string | null
-  // null without a specialization; a 'blizzard' one cannot be changed by hand.
+  // A 'blizzard' specialization cannot be changed by hand; a 'quest' one can. 'manual' with
+  // no specialization means someone chose none.
   specializationSource: SpecializationSource | null
   character: ProfessionCharacter
 }

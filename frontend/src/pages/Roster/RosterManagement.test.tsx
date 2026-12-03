@@ -659,6 +659,21 @@ describe('Roster management unset role', () => {
     expect(picker).toHaveValue('Weaponsmith')
   })
 
+  it('should keep the specialization picker enabled when the value comes from completed quests', async () => {
+    signInAs(officer)
+    serveRoster([
+      { ...ragnok, professions: [{ ...smithing, specialization: 'Weaponsmith', specializationSource: 'quest' }] },
+    ])
+    const user = userEvent.setup()
+    renderWithProviders(<Roster />)
+
+    const dialog = await openEditDialog(user, 'Ragnok')
+
+    const picker = dialog.getByRole('combobox', { name: 'Blacksmithing specialization (from completed quests)' })
+    expect(picker).toBeEnabled()
+    expect(picker).toHaveValue('Weaponsmith')
+  })
+
   it('should show no specialization picker when the profession is not saved on the character yet', async () => {
     signInAs(officer)
     serveRoster([ragnok])
