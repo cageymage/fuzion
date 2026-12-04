@@ -126,12 +126,17 @@ It uses the same `BLIZZARD_*` settings as the roster sync and skips characters w
 the guild or still have the `Unset` secondary name. Blizzard wins per profession: each
 profession it reports is written with its skill level, replacing an officer's number,
 while professions it does not report keep the officer's row. A specialization Blizzard
-reports is stored with source `blizzard` and replaces a manual one; when it reports none,
-only a `blizzard` specialization is cleared. A name the site does not know is logged and
-treated as none. Members cannot edit professions, except to set the specialization of
-their own. A character Blizzard answers 404 for is skipped and counted in the `sync_log`
-message; any other Blizzard error fails the run. The sync never removes a profession, so a
-profession a character drops stays until an officer removes it.
+reports is stored with source `blizzard` and replaces any other. When it reports none for a
+Blacksmithing skill of 200 or higher, the sync reads the character's completed quests and
+stores the matching specialization with source `quest`; quests for both give none. When
+neither gives one, a stored `blizzard` or `quest` value is cleared. A manual choice,
+including none, is never replaced by a quest value or cleared by the sync. If the quest
+lookup fails, a stored `quest` value is kept, the run carries on and the failure is counted
+in the `sync_log` message. A name the site does not know is logged and treated as none.
+Members cannot edit professions, except to set the specialization of their own. A
+character whose professions request Blizzard answers with 404 is skipped and counted in the
+`sync_log` message; any other error from that request fails the run. The sync never
+removes a profession, so a profession a character drops stays until an officer removes it.
 
 Raid-Helper events reach the `raids` table through its webhook (Premium only).
 Point `/webhooks set` for `event.create`, `event.update` and `event.delete` at
