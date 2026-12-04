@@ -227,6 +227,23 @@ func TestSetSpecialization_ReturnsConflict_WhenTheValueComesFromBlizzard(t *test
 	}
 }
 
+func TestSetSpecialization_ReplacesTheQuestValue_WhenTheOwnerPicksAnother(t *testing.T) {
+	// given I own Aeliana, whose Weaponsmith specialization came from her completed quests
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedOwnedCharacter(t, db, srv)
+	setSpecialization(db, aelianaBlacksmithing, "Weaponsmith", "quest")
+
+	// when I set Armorsmith
+	resp := srv.Patch(t, "/api/professions/"+aelianaBlacksmithing+"/specialization", map[string]any{"specialization": "Armorsmith"})
+
+	// then I expect Armorsmith stored as a manual value
+	resp.RequireStatus(t, http.StatusOK)
+	if diff := cmp.Diff(storedSpecialization{ptr("Armorsmith"), ptr("manual")}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
+		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
+	}
+}
+
 func TestListProfessions_ReturnsSpecializations_WhenSomeAreSet(t *testing.T) {
 	// given two blacksmiths of whom only Zephyrion has a specialization
 	db := testutil.DB(t)

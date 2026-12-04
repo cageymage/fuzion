@@ -53,7 +53,7 @@ func (j *SyncBlizzardProfessions) sync(ctx context.Context) (string, error) {
 		return "", err
 	}
 
-	stored, notFound := 0, 0
+	stored, notFound, questsFailed := 0, 0, 0
 	for _, c := range characters {
 		slug := strings.ToLower(c.Name) + "-" + strings.ToLower(c.SecondaryName)
 		known, err := j.blizzard.CharacterProfessions(ctx, slug)
@@ -65,31 +65,34 @@ func (j *SyncBlizzardProfessions) sync(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("ask blizzard for the professions of %s: %w", slug, err)
 		}
-		fromQuests, err := j.questSpecializations(ctx, slug, known)
-		if err != nil {
-			return "", err
+		fromQuests, questsKnown := j.questSpecializations(ctx, slug, known)
+		if !questsKnown {
+			questsFailed++
 		}
-		if err := j.repo.upsertFromBlizzard(ctx, c.ID, known, fromQuests); err != nil {
+		if err := j.repo.upsertFromBlizzard(ctx, c.ID, known, fromQuests, questsKnown); err != nil {
 			return "", fmt.Errorf("store professions of %s: %w", slug, err)
 		}
 		stored += len(known)
 	}
-	return fmt.Sprintf("%d characters: %d professions stored, %d not found", len(characters), stored, notFound), nil
+	message := fmt.Sprintf("%d characters: %d professions stored, %d not found", len(characters), stored, notFound)
+	if questsFailed > 0 {
+		message += fmt.Sprintf(", %d quest lookups failed", questsFailed)
+	}
+	return message, nil
 }
 
 // questSpecializations maps each profession to the specialization its completed quest
-// names. Blizzard is only asked when a profession could have one it did not report.
-func (j *SyncBlizzardProfessions) questSpecializations(ctx context.Context, slug string, known []blizzard.CharacterProfession) (map[string]string, error) {
+// names. Blizzard is only asked when a profession could have one it did not report. It
+// returns false when Blizzard could not say: the quests only fill in a specialization,
+// so a failed lookup must not stop the professions themselves from being stored.
+func (j *SyncBlizzardProfessions) questSpecializations(ctx context.Context, slug string, known []blizzard.CharacterProfession) (map[string]string, bool) {
 	if !slices.ContainsFunc(known, mayHaveQuestSpecialization) {
-		return nil, nil
+		return nil, true
 	}
 	completed, err := j.blizzard.CompletedQuests(ctx, slug)
-	if errors.Is(err, blizzard.ErrNotFound) {
-		slog.Warn("blizzard has no completed quests for character", "character", slug)
-		return nil, nil
-	}
 	if err != nil {
-		return nil, fmt.Errorf("ask blizzard for the completed quests of %s: %w", slug, err)
+		slog.Warn("could not read completed quests for character", "character", slug, "error", err)
+		return nil, false
 	}
 
 	found := map[string]string{}
@@ -110,7 +113,7 @@ func (j *SyncBlizzardProfessions) questSpecializations(ctx context.Context, slug
 		slog.Warn("character completed quests for more than one specialization", "character", slug, "profession", profession)
 		delete(found, profession)
 	}
-	return found, nil
+	return found, true
 }
 
 func mayHaveQuestSpecialization(p blizzard.CharacterProfession) bool {
@@ -147,18 +150,21 @@ func (r *Repo) syncableCharacters(ctx context.Context) ([]syncableCharacter, err
 // upsertFromBlizzard lets Blizzard win for the professions it reports; professions it
 // does not report are left as an officer set them. A specialization Blizzard reports
 // replaces the stored one. One from a quest, or none, replaces it unless someone set it
-// by hand.
-func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, known []blizzard.CharacterProfession, fromQuests map[string]string) error {
-	const keepManual = `professions.specialization_source = '` + sourceManual + `'
-				AND EXCLUDED.specialization_source IS DISTINCT FROM '` + sourceBlizzard + `'`
+// by hand. When the quests could not be read, a stored quest value is kept rather than
+// cleared.
+func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, known []blizzard.CharacterProfession, fromQuests map[string]string, questsKnown bool) error {
+	const keepStored = `(professions.specialization_source = '` + sourceManual + `'
+				AND EXCLUDED.specialization_source IS DISTINCT FROM '` + sourceBlizzard + `')
+			OR (NOT $7::boolean AND professions.specialization_source = '` + sourceQuest + `'
+				AND EXCLUDED.specialization_source IS NULL)`
 	const upsert = `
 		INSERT INTO professions (id, character_id, profession, skill_level, specialization, specialization_source)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (character_id, profession) DO UPDATE SET
 			skill_level = EXCLUDED.skill_level,
-			specialization = CASE WHEN ` + keepManual + `
+			specialization = CASE WHEN ` + keepStored + `
 				THEN professions.specialization ELSE EXCLUDED.specialization END,
-			specialization_source = CASE WHEN ` + keepManual + `
+			specialization_source = CASE WHEN ` + keepStored + `
 				THEN professions.specialization_source ELSE EXCLUDED.specialization_source END`
 
 	tx, err := r.db.BeginTxx(ctx, nil)
@@ -169,7 +175,7 @@ func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, kn
 
 	for _, p := range known {
 		specialization, source := storedSpecialization(characterID, p, fromQuests)
-		if _, err := tx.ExecContext(ctx, upsert, uuid.New(), characterID, p.Name, p.SkillPoints, specialization, source); err != nil {
+		if _, err := tx.ExecContext(ctx, upsert, uuid.New(), characterID, p.Name, p.SkillPoints, specialization, source, questsKnown); err != nil {
 			return fmt.Errorf("upsert profession %q: %w", p.Name, err)
 		}
 		if err := replaceRecipes(ctx, tx, characterID, p); err != nil {

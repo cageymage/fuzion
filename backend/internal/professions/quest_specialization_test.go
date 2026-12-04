@@ -184,29 +184,64 @@ func TestSyncBlizzardProfessions_DoesNotAskForQuests_WhenBlacksmithingIsBelowThe
 	}
 }
 
-func TestSyncBlizzardProfessions_StoresTheSkillWithoutASpecialization_WhenBlizzardHasNoCompletedQuests(t *testing.T) {
-	// given a blacksmith whose completed quests Blizzard answers with 404
+func TestSyncBlizzardProfessions_KeepsTheQuestSpecialization_WhenBlizzardHasNoCompletedQuests(t *testing.T) {
+	// given a Weaponsmith value from an earlier sync on a blacksmith whose completed quests Blizzard now answers with 404
 	db := testutil.DB(t)
 	seedBlacksmith(db)
+	setSpecialization(db, terrorskullBlacksmithing, "Weaponsmith", "quest")
 	blizzard := newFakeBlizzardBlacksmith(t, 240, http.StatusNotFound)
 
 	// when the professions sync runs
 	err := runProfessionsSync(db, blizzard.srv)
 
-	// then I expect the new skill level stored and no specialization
+	// then I expect the quest value kept
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if diff := cmp.Diff(storedSpecialization{ptr("Weaponsmith"), ptr("quest")}, specializationOf(t, db, terrorskullBlacksmithing)); diff != "" {
+		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
+	}
+}
+
+func TestSyncBlizzardProfessions_KeepsTheQuestSpecialization_WhenCompletedQuestsFail(t *testing.T) {
+	// given a Weaponsmith value from an earlier sync on a blacksmith whose completed quests Blizzard answers with a server error
+	db := testutil.DB(t)
+	seedBlacksmith(db)
+	setSpecialization(db, terrorskullBlacksmithing, "Weaponsmith", "quest")
+	blizzard := newFakeBlizzardBlacksmith(t, 240, http.StatusInternalServerError)
+
+	// when the professions sync runs
+	err := runProfessionsSync(db, blizzard.srv)
+
+	// then I expect the quest value kept
+	if err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	if diff := cmp.Diff(storedSpecialization{ptr("Weaponsmith"), ptr("quest")}, specializationOf(t, db, terrorskullBlacksmithing)); diff != "" {
+		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
+	}
+}
+
+func TestSyncBlizzardProfessions_StoresTheSkillLevel_WhenCompletedQuestsFail(t *testing.T) {
+	// given a blacksmith now at skill 240 whose completed quests Blizzard answers with a server error
+	db := testutil.DB(t)
+	seedBlacksmith(db)
+	blizzard := newFakeBlizzardBlacksmith(t, 240, http.StatusInternalServerError)
+
+	// when the professions sync runs
+	err := runProfessionsSync(db, blizzard.srv)
+
+	// then I expect the new skill level stored
 	if err != nil {
 		t.Fatalf("sync: %v", err)
 	}
 	if diff := cmp.Diff([]syncedProfession{{"Terrorskull", "Blacksmithing", 240}}, syncedProfessions(t, db)); diff != "" {
 		t.Errorf("unexpected professions (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(storedSpecialization{}, specializationOf(t, db, terrorskullBlacksmithing)); diff != "" {
-		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
-	}
 }
 
-func TestSyncBlizzardProfessions_LogsError_WhenCompletedQuestsFail(t *testing.T) {
-	// given a blacksmith whose completed quests Blizzard answers with a server error
+func TestSyncBlizzardProfessions_CountsFailedQuestLookupsInTheSyncLog_WhenCompletedQuestsFail(t *testing.T) {
+	// given a blacksmith whose completed quests Blizzard answers with a server error, and a second character Blizzard does not know
 	db := testutil.DB(t)
 	seedBlacksmith(db)
 	blizzard := newFakeBlizzardBlacksmith(t, 225, http.StatusInternalServerError)
@@ -214,29 +249,12 @@ func TestSyncBlizzardProfessions_LogsError_WhenCompletedQuestsFail(t *testing.T)
 	// when the professions sync runs
 	err := runProfessionsSync(db, blizzard.srv)
 
-	// then I expect the sync to fail and record the error
-	if err == nil {
-		t.Fatal("sync succeeded, want an error")
+	// then I expect an ok entry that counts the failed quest lookup
+	if err != nil {
+		t.Fatalf("sync: %v", err)
 	}
-	entries := syncLogEntries(t, db)
-	if len(entries) != 1 || entries[0].Status != "error" {
-		t.Errorf("sync log = %+v, want one error entry", entries)
-	}
-}
-
-func TestSetSpecialization_ReplacesTheQuestValue_WhenTheOwnerPicksAnother(t *testing.T) {
-	// given I own Aeliana, whose Weaponsmith specialization came from her completed quests
-	db := testutil.DB(t)
-	srv := testutil.NewServer(t, db)
-	seedOwnedCharacter(t, db, srv)
-	setSpecialization(db, aelianaBlacksmithing, "Weaponsmith", "quest")
-
-	// when I set Armorsmith
-	resp := srv.Patch(t, "/api/professions/"+aelianaBlacksmithing+"/specialization", map[string]any{"specialization": "Armorsmith"})
-
-	// then I expect Armorsmith stored as a manual value
-	resp.RequireStatus(t, http.StatusOK)
-	if diff := cmp.Diff(storedSpecialization{ptr("Armorsmith"), ptr("manual")}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
-		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
+	wantLog := []syncLogEntry{{Source: "blizzard-professions", Status: "ok", Message: "2 characters: 1 professions stored, 1 not found, 1 quest lookups failed"}}
+	if diff := cmp.Diff(wantLog, syncLogEntries(t, db)); diff != "" {
+		t.Errorf("unexpected sync log (-want +got):\n%s", diff)
 	}
 }

@@ -429,6 +429,16 @@ describe('Dashboard', () => {
     ).toBeInTheDocument()
   })
 
+  it('should explain that a Blacksmithing specialization is filled in from completed quests', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(linkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    expect(
+      await screen.findByText(/A Blacksmithing specialization is filled in from completed quests until you pick one\./),
+    ).toBeInTheDocument()
+  })
+
   it('should show the specs as not set when the owner has not picked any', async () => {
     server.use(
       http.get('/api/auth/me', () => HttpResponse.json(linkedMember)),
