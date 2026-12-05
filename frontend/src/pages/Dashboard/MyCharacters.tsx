@@ -81,7 +81,8 @@ export function MyCharacters() {
           <p className={styles.hint}>
             Main or alt follows your guild rank in game, so ask an officer with a rank request to
             change it. Professions come from Battle.net. Specializations are set by hand, except where
-            Battle.net reports one. Raid teams are set by officers.
+            Battle.net reports one. A Blacksmithing specialization is filled in from completed quests
+            until you pick one. Raid teams are set by officers.
           </p>
         </>
       )}

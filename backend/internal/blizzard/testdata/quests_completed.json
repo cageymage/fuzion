@@ -1,0 +1,46 @@
+{
+  "_links": {
+    "self": {
+      "href": "https://us.api.blizzard.com/profile/wow/character/tenhams-snrub/quests/completed?namespace=profile-forever-us"
+    }
+  },
+  "character": {
+    "key": {
+      "href": "https://us.api.blizzard.com/profile/wow/character/tenhams-snrub?namespace=profile-forever-us"
+    },
+    "name": "Tenhams",
+    "id": 143588,
+    "surname": "Snrub",
+    "slug": "tenhams-snrub"
+  },
+  "quests": [
+    {
+      "key": {
+        "href": "https://us.api.blizzard.com/data/wow/quest/2965?namespace=static-1.60.1_70399-forever-us"
+      },
+      "name": "Portents of Uldum",
+      "id": 2965
+    },
+    {
+      "key": {
+        "href": "https://us.api.blizzard.com/data/wow/quest/736?namespace=static-1.60.1_70399-forever-us"
+      },
+      "name": "The Star, the Hand and the Heart",
+      "id": 736
+    },
+    {
+      "key": {
+        "href": "https://us.api.blizzard.com/data/wow/quest/82665?namespace=static-1.60.1_70399-forever-us"
+      },
+      "name": "The Way of the Weaponsmith",
+      "id": 82665
+    },
+    {
+      "key": {
+        "href": "https://us.api.blizzard.com/data/wow/quest/5302?namespace=static-1.60.1_70399-forever-us"
+      },
+      "name": "The Way of the Weaponsmith",
+      "id": 5302
+    }
+  ]
+}

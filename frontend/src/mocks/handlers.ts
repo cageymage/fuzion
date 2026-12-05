@@ -643,7 +643,7 @@ export const handlers = [
     return HttpResponse.json({
       ...professionEntries[1],
       specialization,
-      specializationSource: specialization === null ? null : 'manual',
+      specializationSource: 'manual',
     })
   }),
   http.get('/api/recipes', ({ request }) => {

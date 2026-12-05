@@ -80,7 +80,7 @@ func TestSetSpecialization_StoresAManualValue_WhenTheOwnerPicksOne(t *testing.T)
 	}
 }
 
-func TestSetSpecialization_ClearsTheManualValue_WhenTheOwnerSendsNull(t *testing.T) {
+func TestSetSpecialization_StoresNoneAsAManualChoice_WhenTheOwnerSendsNull(t *testing.T) {
 	// given I own Aeliana, whose Weaponsmith specialization was set by hand
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
@@ -90,15 +90,15 @@ func TestSetSpecialization_ClearsTheManualValue_WhenTheOwnerSendsNull(t *testing
 	// when I clear it
 	resp := srv.Patch(t, "/api/professions/"+aelianaBlacksmithing+"/specialization", map[string]any{"specialization": nil})
 
-	// then I expect no specialization in the response or the database
+	// then I expect no specialization, kept as a manual choice so the sync does not fill it in
 	resp.RequireStatus(t, http.StatusOK)
 	var got specializedProfessionJSON
 	resp.DecodeJSON(t, &got)
-	want := specializedProfessionJSON{ID: aelianaBlacksmithing, Profession: "Blacksmithing", SkillLevel: 225, Character: aeliana}
+	want := specializedProfessionJSON{ID: aelianaBlacksmithing, Profession: "Blacksmithing", SkillLevel: 225, SpecializationSource: ptr("manual"), Character: aeliana}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("unexpected profession (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff(storedSpecialization{}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
+	if diff := cmp.Diff(storedSpecialization{nil, ptr("manual")}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
 		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
 	}
 }
@@ -223,6 +223,23 @@ func TestSetSpecialization_ReturnsConflict_WhenTheValueComesFromBlizzard(t *test
 	// then I expect a 409 and Blizzard's value kept
 	requireError(t, resp, http.StatusConflict, "specialization comes from Battle.net")
 	if diff := cmp.Diff(storedSpecialization{ptr("Weaponsmith"), ptr("blizzard")}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
+		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
+	}
+}
+
+func TestSetSpecialization_ReplacesTheQuestValue_WhenTheOwnerPicksAnother(t *testing.T) {
+	// given I own Aeliana, whose Weaponsmith specialization came from her completed quests
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedOwnedCharacter(t, db, srv)
+	setSpecialization(db, aelianaBlacksmithing, "Weaponsmith", "quest")
+
+	// when I set Armorsmith
+	resp := srv.Patch(t, "/api/professions/"+aelianaBlacksmithing+"/specialization", map[string]any{"specialization": "Armorsmith"})
+
+	// then I expect Armorsmith stored as a manual value
+	resp.RequireStatus(t, http.StatusOK)
+	if diff := cmp.Diff(storedSpecialization{ptr("Armorsmith"), ptr("manual")}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
 		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
 	}
 }
