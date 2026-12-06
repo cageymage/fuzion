@@ -107,8 +107,8 @@ func TestListManagedStreams_ReturnsForbidden_WhenMember(t *testing.T) {
 	resp.RequireStatus(t, 403)
 }
 
-func TestListAllStreams_ExcludesChannelsThatAreNotApproved(t *testing.T) {
-	// given an approved channel and a pending one
+func TestListAllStreams_ExcludesChannels_WhenTheyAreNotApproved(t *testing.T) {
+	// given an approved live channel and a pending live one
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
@@ -117,22 +117,45 @@ func TestListAllStreams_ExcludesChannelsThatAreNotApproved(t *testing.T) {
 			('` + emberfistID + `', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', 'approved', true),
 			('` + moonveilID + `', 'Moonveil', '', 'https://twitch.tv/moonveil', 'moonveil', 'pending', true)`)
 
-	// when I list the public streams and the live ones
-	all := srv.Get(t, "/api/streams")
-	live := srv.Get(t, "/api/streams/live")
+	// when I list the public streams
+	resp := srv.Get(t, "/api/streams")
 
-	// then I expect only the approved channel in both
-	for name, resp := range map[string]testutil.Response{"/api/streams": all, "/api/streams/live": live} {
-		resp.RequireStatus(t, 200)
-		var got []streamJSON
-		resp.DecodeJSON(t, &got)
-		var names []string
-		for _, s := range got {
-			names = append(names, s.StreamerName)
-		}
-		if diff := cmp.Diff([]string{"Emberfist"}, names); diff != "" {
-			t.Errorf("%s: unexpected streamers (-want +got):\n%s", name, diff)
-		}
+	// then I expect only the approved channel
+	resp.RequireStatus(t, 200)
+	var got []streamJSON
+	resp.DecodeJSON(t, &got)
+	var names []string
+	for _, s := range got {
+		names = append(names, s.StreamerName)
+	}
+	if diff := cmp.Diff([]string{"Emberfist"}, names); diff != "" {
+		t.Errorf("unexpected streamers (-want +got):\n%s", diff)
+	}
+}
+
+func TestListLiveStreams_ExcludesChannels_WhenTheyAreNotApproved(t *testing.T) {
+	// given an approved live channel and a pending live one
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	db.MustExec(`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, status, is_live)
+		VALUES
+			('` + emberfistID + `', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', 'approved', true),
+			('` + moonveilID + `', 'Moonveil', '', 'https://twitch.tv/moonveil', 'moonveil', 'pending', true)`)
+
+	// when I list the live streams
+	resp := srv.Get(t, "/api/streams/live")
+
+	// then I expect only the approved channel
+	resp.RequireStatus(t, 200)
+	var got []streamJSON
+	resp.DecodeJSON(t, &got)
+	var names []string
+	for _, s := range got {
+		names = append(names, s.StreamerName)
+	}
+	if diff := cmp.Diff([]string{"Emberfist"}, names); diff != "" {
+		t.Errorf("unexpected streamers (-want +got):\n%s", diff)
 	}
 }
 
@@ -211,6 +234,25 @@ func TestCreateStream_ReturnsBadGateway_WhenTwitchIsDown(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	srv.Twitch.Status = 500
+	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
+
+	// when I add a Twitch channel
+	resp := srv.Post(t, "/api/streams", map[string]any{"platform": "twitch", "channel": "thundermane", "streamerName": "Thundermane"})
+
+	// then I expect a 502 and nothing stored
+	resp.RequireStatus(t, 502)
+	if got := string(resp.Body); got != `{"error":"twitch could not be reached, try again"}`+"\n" {
+		t.Errorf("unexpected body %q", got)
+	}
+	if rows := storedStreams(t, db); len(rows) != 0 {
+		t.Errorf("expected no streams to be stored, got %+v", rows)
+	}
+}
+
+func TestCreateStream_ReturnsBadGateway_WhenTwitchIsNotConfigured(t *testing.T) {
+	// given a deploy without Twitch credentials
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db, testutil.WithoutTwitchCredentials())
 	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
 
 	// when I add a Twitch channel
@@ -328,6 +370,98 @@ func TestUpdateStream_ResolvesTheNewTwitchAccount_WhenTheLoginChanges(t *testing
 	if diff := cmp.Diff(wantStored, storedStreams(t, db)); diff != "" {
 		t.Errorf("unexpected stored streams (-want +got):\n%s", diff)
 	}
+}
+
+func TestUpdateStream_ReturnsBadRequest_WhenTheChannelIsInvalid(t *testing.T) {
+	// given a listed Twitch channel
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedManagedStreams(db)
+	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
+
+	// when I point it at a login with illegal characters
+	resp := srv.Put(t, "/api/streams/"+emberfistID, map[string]any{"streamerName": "Emberfist", "channel": "ember fist"})
+
+	// then I expect a 400 naming the problem
+	resp.RequireStatus(t, 400)
+	if got := string(resp.Body); got != `{"error":"channel: must be a Twitch login of up to 25 letters, digits or underscores"}`+"\n" {
+		t.Errorf("unexpected body %q", got)
+	}
+}
+
+func TestUpdateStream_ReturnsConflict_WhenTheNewChannelIsAlreadyListed(t *testing.T) {
+	// given Emberfist and Moonveil are listed and Twitch knows Moonveil
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedManagedStreams(db)
+	srv.Twitch.AddUser(twitch.User{ID: "1003", Login: "moonveil"})
+	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
+
+	// when I point Emberfist at Moonveil's login
+	resp := srv.Put(t, "/api/streams/"+emberfistID, map[string]any{"streamerName": "Emberfist", "channel": "moonveil"})
+
+	// then I expect a 409 and Emberfist left as it was
+	resp.RequireStatus(t, 409)
+	if got := string(resp.Body); got != `{"error":"that channel is already listed"}`+"\n" {
+		t.Errorf("unexpected body %q", got)
+	}
+	wantStored := []storedStream{
+		{StreamerName: "Emberfist", ChannelURL: "https://twitch.tv/emberfist", TwitchLogin: ptr("emberfist"), TwitchUserID: ptr("1001"), Status: "approved"},
+		{StreamerName: "Moonveil", ChannelURL: "https://twitch.tv/moonveil", TwitchLogin: ptr("moonveil"), TwitchUserID: ptr("1003"), Status: "pending"},
+		{StreamerName: "Thundermane", ChannelURL: "https://www.youtube.com/@Thundermane", YouTubeID: ptr(youTubeID), YouTubeHandle: ptr("@Thundermane"), Status: "approved"},
+	}
+	if diff := cmp.Diff(wantStored, storedStreams(t, db)); diff != "" {
+		t.Errorf("unexpected stored streams (-want +got):\n%s", diff)
+	}
+}
+
+func TestUpdateStream_ReturnsUnprocessable_WhenTwitchDoesNotKnowTheNewLogin(t *testing.T) {
+	// given a listed Twitch channel and a Twitch that knows no other login
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedManagedStreams(db)
+	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
+
+	// when I point it at a mistyped login
+	resp := srv.Put(t, "/api/streams/"+emberfistID, map[string]any{"streamerName": "Emberfist", "channel": "emberfsit"})
+
+	// then I expect a 422
+	resp.RequireStatus(t, 422)
+	if got := string(resp.Body); got != `{"error":"twitch does not know that channel"}`+"\n" {
+		t.Errorf("unexpected body %q", got)
+	}
+}
+
+func TestUpdateStream_ReturnsBadGateway_WhenTwitchIsDown(t *testing.T) {
+	// given a listed Twitch channel and a failing Twitch
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedManagedStreams(db)
+	srv.Twitch.Status = 500
+	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
+
+	// when I point it at another login
+	resp := srv.Put(t, "/api/streams/"+emberfistID, map[string]any{"streamerName": "Emberfist", "channel": "emberfist_tv"})
+
+	// then I expect a 502
+	resp.RequireStatus(t, 502)
+	if got := string(resp.Body); got != `{"error":"twitch could not be reached, try again"}`+"\n" {
+		t.Errorf("unexpected body %q", got)
+	}
+}
+
+func TestUpdateStream_ReturnsForbidden_WhenMember(t *testing.T) {
+	// given a listed channel and a member
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedManagedStreams(db)
+	srv.LoginAs(t, "member-1", "Member")
+
+	// when I rename the channel
+	resp := srv.Put(t, "/api/streams/"+emberfistID, map[string]any{"streamerName": "Hijacked", "channel": "emberfist"})
+
+	// then I expect a 403
+	resp.RequireStatus(t, 403)
 }
 
 func TestUpdateStream_ReturnsNotFound_WhenTheChannelDoesNotExist(t *testing.T) {
