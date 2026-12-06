@@ -38,6 +38,10 @@ func (h *Handler) Register(r chi.Router) {
 		officer.Get("/streams/manage", h.listManaged)
 		officer.Get("/streams/pending-count", h.countPending)
 		officer.Patch("/streams/{id}", h.resolve)
+		officer.Get("/streams/blocks", h.listBlocks)
+		officer.Post("/streams/blocks", h.blockChannel)
+		officer.Delete("/streams/blocks/{id}", h.unblock)
+		officer.Post("/streams/{id}/block", h.blockFromStream)
 		officer.Post("/streams", h.create)
 		officer.Put("/streams/{id}", h.update)
 		officer.Delete("/streams/{id}", h.delete)
@@ -177,6 +181,12 @@ func writeError(w http.ResponseWriter, r *http.Request, action string, err error
 		{ErrNotYours, http.StatusForbidden},
 		{ErrNotPending, http.StatusConflict},
 		{ErrNotWithdrawable, http.StatusConflict},
+		{ErrSubmitterBlocked, http.StatusForbidden},
+		{ErrChannelBlocked, http.StatusForbidden},
+		{ErrAlreadyBlocked, http.StatusConflict},
+		{ErrNoSubmitter, http.StatusConflict},
+		{ErrNoChannelID, http.StatusConflict},
+		{ErrBlockNotFound, http.StatusNotFound},
 	} {
 		if errors.Is(err, mapped.sentinel) {
 			if mapped.sentinel == ErrTwitchUnavailable || mapped.sentinel == ErrYouTubeUnavailable {
@@ -251,4 +261,58 @@ func (h *Handler) countPending(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"pending": n})
+}
+
+func (h *Handler) listBlocks(w http.ResponseWriter, r *http.Request) {
+	blocks, err := h.service.ListBlocks(r.Context())
+	if err != nil {
+		writeError(w, r, "list stream blocks", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, blocks)
+}
+
+func (h *Handler) blockFromStream(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	var req BlockFromStreamRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	officer, _ := auth.UserFrom(r.Context())
+	created, err := h.service.BlockFromStream(r.Context(), officer.ID, id, req)
+	if err != nil {
+		writeError(w, r, "block from stream", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (h *Handler) blockChannel(w http.ResponseWriter, r *http.Request) {
+	var req BlockChannelRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	officer, _ := auth.UserFrom(r.Context())
+	created, err := h.service.BlockChannel(r.Context(), officer.ID, req)
+	if err != nil {
+		writeError(w, r, "block channel", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (h *Handler) unblock(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "id"))
+	if err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": ErrBlockNotFound.Error()})
+		return
+	}
+	if err := h.service.Unblock(r.Context(), id); err != nil {
+		writeError(w, r, "unblock", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

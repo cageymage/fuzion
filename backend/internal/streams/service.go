@@ -37,6 +37,12 @@ var (
 	ErrNotYours           = errors.New("that channel is not yours")
 	ErrNotPending         = errors.New("that submission is no longer pending")
 	ErrNotWithdrawable    = errors.New("approved channels can only be removed by an officer")
+	ErrSubmitterBlocked   = errors.New("you cannot submit channels")
+	ErrChannelBlocked     = errors.New("that channel cannot be submitted")
+	ErrAlreadyBlocked     = errors.New("that is already blocked")
+	ErrNoSubmitter        = errors.New("that channel has no submitter to block")
+	ErrNoChannelID        = errors.New("that channel's Twitch ID is not known yet, try again after the next sync")
+	ErrBlockNotFound      = errors.New("block not found")
 
 	twitchLoginPattern   = regexp.MustCompile(`^[a-z0-9_]{1,25}$`)
 	youTubeIDPattern     = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
@@ -174,12 +180,20 @@ func validate(platform, channel, name string) (string, string, error) {
 		return "", "", &ValidationError{Field: "streamerName", Problem: fmt.Sprintf("must be at most %d characters", maxStreamerNameLength)}
 	}
 
+	channel, err := validateChannel(platform, channel)
+	if err != nil {
+		return "", "", err
+	}
+	return channel, name, nil
+}
+
+func validateChannel(platform, channel string) (string, error) {
 	channel = strings.TrimSpace(channel)
 	switch platform {
 	case PlatformTwitch:
 		channel = strings.ToLower(channel)
 		if !twitchLoginPattern.MatchString(channel) {
-			return "", "", &ValidationError{Field: "channel", Problem: "must be a Twitch login of up to 25 letters, digits or underscores"}
+			return "", &ValidationError{Field: "channel", Problem: "must be a Twitch login of up to 25 letters, digits or underscores"}
 		}
 	case PlatformYouTube:
 		switch {
@@ -187,12 +201,12 @@ func validate(platform, channel, name string) (string, string, error) {
 		case youTubeHandlePattern.MatchString(channel):
 			channel = "@" + strings.TrimPrefix(channel, "@")
 		default:
-			return "", "", &ValidationError{Field: "channel", Problem: "must be a YouTube channel ID starting with UC, or an @handle"}
+			return "", &ValidationError{Field: "channel", Problem: "must be a YouTube channel ID starting with UC, or an @handle"}
 		}
 	default:
-		return "", "", &ValidationError{Field: "platform", Problem: "must be twitch or youtube"}
+		return "", &ValidationError{Field: "platform", Problem: "must be twitch or youtube"}
 	}
-	return channel, name, nil
+	return channel, nil
 }
 
 func (s *Service) channelDetails(ctx context.Context, platform, channel, name string) (ChannelDetails, error) {
@@ -267,6 +281,14 @@ func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest)
 		return ManagedStream{}, err
 	}
 
+	blocked, err := s.repo.IsUserBlocked(ctx, userID)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("check submitter block: %w", err)
+	}
+	if blocked {
+		return ManagedStream{}, ErrSubmitterBlocked
+	}
+
 	owned, err := s.repo.ListOwnedBy(ctx, userID)
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("load my streams: %w", err)
@@ -286,6 +308,14 @@ func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest)
 	if err != nil {
 		return ManagedStream{}, err
 	}
+	channelBlocked, err := s.repo.IsChannelBlocked(ctx, details.Platform, blockKey(details))
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("check channel block: %w", err)
+	}
+	if channelBlocked {
+		return ManagedStream{}, ErrChannelBlocked
+	}
+
 	pending := StatusPending
 	if declined != nil {
 		submitted, err := s.repo.Replace(ctx, declined.ID, details, &pending)
@@ -352,4 +382,114 @@ func (s *Service) CountPending(ctx context.Context) (int, error) {
 		return 0, fmt.Errorf("count pending streams: %w", err)
 	}
 	return n, nil
+}
+
+type BlockFromStreamRequest struct {
+	Scope  string `json:"scope"`
+	Reason string `json:"reason"`
+}
+
+type BlockChannelRequest struct {
+	Platform string `json:"platform"`
+	Channel  string `json:"channel"`
+	Reason   string `json:"reason"`
+}
+
+const (
+	scopeUser    = "user"
+	scopeChannel = "channel"
+)
+
+// blockKey is the identifier a channel block matches on: the Twitch user ID, which
+// survives a rename, or the YouTube channel ID.
+func blockKey(d ChannelDetails) string {
+	if d.Platform == PlatformYouTube {
+		return d.Channel
+	}
+	return *d.TwitchUserID
+}
+
+func validateBlockReason(reason string) (string, error) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > maxDeclineReasonLength {
+		return "", &ValidationError{Field: "reason", Problem: fmt.Sprintf("must be at most %d characters", maxDeclineReasonLength)}
+	}
+	return reason, nil
+}
+
+func (s *Service) ListBlocks(ctx context.Context) ([]Block, error) {
+	blocks, err := s.repo.ListBlocks(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list blocks: %w", err)
+	}
+	return blocks, nil
+}
+
+// BlockFromStream blocks either the member who submitted the channel or the channel
+// itself, and declines the pending submissions the block covers.
+func (s *Service) BlockFromStream(ctx context.Context, officerID, id uuid.UUID, req BlockFromStreamRequest) (Block, error) {
+	if req.Scope != scopeUser && req.Scope != scopeChannel {
+		return Block{}, &ValidationError{Field: "scope", Problem: "must be user or channel"}
+	}
+	reason, err := validateBlockReason(req.Reason)
+	if err != nil {
+		return Block{}, err
+	}
+
+	target, err := s.repo.BlockTargetOf(ctx, id)
+	if err != nil {
+		return Block{}, fmt.Errorf("load block target %s: %w", id, err)
+	}
+
+	block := NewBlock{ID: uuid.New(), Reason: reason, CreatedBy: officerID}
+	switch req.Scope {
+	case scopeUser:
+		if target.OwnerID == nil {
+			return Block{}, ErrNoSubmitter
+		}
+		block.UserID = target.OwnerID
+	case scopeChannel:
+		if target.ChannelKey == "" {
+			return Block{}, ErrNoChannelID
+		}
+		block.Platform, block.ChannelKey, block.ChannelLabel = &target.Platform, &target.ChannelKey, target.ChannelLabel
+	}
+	created, err := s.repo.AddBlock(ctx, block)
+	if err != nil {
+		return Block{}, fmt.Errorf("block %s of stream %s: %w", req.Scope, id, err)
+	}
+	return created, nil
+}
+
+// BlockChannel blocks a channel by name, whether or not anyone has listed or submitted it.
+func (s *Service) BlockChannel(ctx context.Context, officerID uuid.UUID, req BlockChannelRequest) (Block, error) {
+	channel, err := validateChannel(req.Platform, req.Channel)
+	if err != nil {
+		return Block{}, err
+	}
+	reason, err := validateBlockReason(req.Reason)
+	if err != nil {
+		return Block{}, err
+	}
+
+	details, err := s.channelDetails(ctx, req.Platform, channel, "")
+	if err != nil {
+		return Block{}, err
+	}
+	key, label := blockKey(details), details.Channel
+	if details.YouTubeHandle != nil {
+		label = *details.YouTubeHandle
+	}
+	created, err := s.repo.AddBlock(ctx, NewBlock{ID: uuid.New(), Platform: &details.Platform, ChannelKey: &key, ChannelLabel: label, Reason: reason, CreatedBy: officerID})
+	if err != nil {
+		return Block{}, fmt.Errorf("block %s channel %s: %w", req.Platform, channel, err)
+	}
+	return created, nil
+}
+
+func (s *Service) Unblock(ctx context.Context, id uuid.UUID) error {
+	if err := s.repo.DeleteBlock(ctx, id); err != nil {
+		return fmt.Errorf("unblock %s: %w", id, err)
+	}
+	return nil
 }

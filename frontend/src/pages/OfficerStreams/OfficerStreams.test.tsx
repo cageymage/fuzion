@@ -255,7 +255,7 @@ describe('OfficerStreams', () => {
     renderWithProviders(<OfficerStreams />, '/officer/streams')
 
     const item = await screen.findByRole('listitem', { name: 'Submission Emberfist' })
-    await user.type(within(item).getByRole('textbox', { name: 'Reason for declining (optional)' }), ' Use your main ')
+    await user.type(within(item).getByRole('textbox', { name: 'Reason (optional)' }), ' Use your main ')
     await user.click(within(item).getByRole('button', { name: 'Decline' }))
 
     expect(await screen.findByRole('status')).toHaveTextContent('Declined Emberfist.')
@@ -296,5 +296,135 @@ describe('OfficerStreams', () => {
       'Ember',
       'Use your main',
     ])
+  })
+
+  const userBlock = {
+    id: 'block-1',
+    kind: 'user',
+    userName: 'Ember',
+    platform: null,
+    channel: null,
+    reason: 'Spam',
+    createdAt: '2026-12-05T12:00:00Z',
+  }
+  const channelBlock = {
+    id: 'block-2',
+    kind: 'channel',
+    userName: null,
+    platform: 'twitch',
+    channel: 'emberfist',
+    reason: '',
+    createdAt: '2026-12-05T13:00:00Z',
+  }
+
+  it('should list each block with what it blocks and why when an officer opens the page', async () => {
+    server.use(http.get('/api/streams/blocks', () => HttpResponse.json([channelBlock, userBlock])))
+
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const list = await screen.findByRole('list', { name: 'Blocks' })
+    expect(definitions(within(list).getByRole('listitem', { name: 'Twitch channel emberfist' }))).toEqual([
+      'Twitch channel emberfist',
+      'None',
+    ])
+    expect(definitions(within(list).getByRole('listitem', { name: 'Member Ember' }))).toEqual(['Member Ember', 'Spam'])
+  })
+
+  it('should say nothing is blocked when there are no blocks', async () => {
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    expect(await screen.findByText('Nothing is blocked.')).toBeInTheDocument()
+  })
+
+  it('should send the channel and reason when the officer blocks a channel by name', async () => {
+    const user = userEvent.setup()
+    let postBody: unknown
+    server.use(
+      http.post('/api/streams/blocks', async ({ request }) => {
+        postBody = await request.json()
+        return HttpResponse.json(channelBlock, { status: 201 })
+      }),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const form = await screen.findByRole('form', { name: 'Block a channel' })
+    await user.type(within(form).getByRole('textbox', { name: /Twitch login/ }), 'emberfist')
+    await user.type(within(form).getByRole('textbox', { name: 'Reason (optional)' }), ' Impersonator ')
+    await user.click(within(form).getByRole('button', { name: 'Block channel' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Blocked emberfist.')
+    expect(postBody).toEqual({ platform: 'twitch', channel: 'emberfist', reason: 'Impersonator' })
+  })
+
+  it("should show the server's message when blocking a channel fails", async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.post('/api/streams/blocks', () => HttpResponse.json({ error: 'that is already blocked' }, { status: 409 })),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const form = await screen.findByRole('form', { name: 'Block a channel' })
+    await user.type(within(form).getByRole('textbox', { name: /Twitch login/ }), 'emberfist')
+    await user.click(within(form).getByRole('button', { name: 'Block channel' }))
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent('that is already blocked')
+  })
+
+  it('should block the submitter with the reason when the officer blocks from a submission', async () => {
+    const user = userEvent.setup()
+    let postBody: unknown
+    server.use(
+      http.get('/api/streams/manage', () => HttpResponse.json([pendingSubmission])),
+      http.post('/api/streams/stream-9/block', async ({ request }) => {
+        postBody = await request.json()
+        return HttpResponse.json(userBlock, { status: 201 })
+      }),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const item = await screen.findByRole('listitem', { name: 'Submission Emberfist' })
+    await user.type(within(item).getByRole('textbox', { name: 'Reason (optional)' }), 'Spam')
+    await user.click(within(item).getByRole('button', { name: 'Block submitter' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Blocked Ember.')
+    expect(postBody).toEqual({ scope: 'user', reason: 'Spam' })
+  })
+
+  it('should block the channel when the officer blocks the channel of a submission', async () => {
+    const user = userEvent.setup()
+    let postBody: unknown
+    server.use(
+      http.get('/api/streams/manage', () => HttpResponse.json([pendingSubmission])),
+      http.post('/api/streams/stream-9/block', async ({ request }) => {
+        postBody = await request.json()
+        return HttpResponse.json(channelBlock, { status: 201 })
+      }),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const item = await screen.findByRole('listitem', { name: 'Submission Emberfist' })
+    await user.click(within(item).getByRole('button', { name: 'Block channel' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Blocked emberfist.')
+    expect(postBody).toEqual({ scope: 'channel', reason: '' })
+  })
+
+  it('should lift the block when the officer unblocks', async () => {
+    const user = userEvent.setup()
+    let unblocked = false
+    server.use(
+      http.get('/api/streams/blocks', () => HttpResponse.json(unblocked ? [] : [userBlock])),
+      http.delete('/api/streams/blocks/block-1', () => {
+        unblocked = true
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const row = await screen.findByRole('listitem', { name: 'Member Ember' })
+    await user.click(within(row).getByRole('button', { name: 'Unblock' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Unblocked Member Ember.')
+    expect(await screen.findByText('Nothing is blocked.')).toBeInTheDocument()
   })
 })

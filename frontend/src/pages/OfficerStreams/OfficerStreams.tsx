@@ -2,9 +2,26 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { useLoginUrl } from '../../hooks/useLoginUrl'
-import { streamPlatformNames, type ManagedStream, type StreamDecision, type StreamPlatform } from '../../types/streams'
+import {
+  streamPlatformNames,
+  type ManagedStream,
+  type StreamBlock,
+  type StreamBlockScope,
+  type StreamDecision,
+  type StreamPlatform,
+} from '../../types/streams'
 import styles from './OfficerStreams.module.css'
-import { useCreateStream, useDeleteStream, useManagedStreams, useResolveStream, useUpdateStream } from './useOfficerStreams'
+import {
+  useBlockChannel,
+  useBlockFromStream,
+  useCreateStream,
+  useDeleteStream,
+  useManagedStreams,
+  useResolveStream,
+  useStreamBlocks,
+  useUnblock,
+  useUpdateStream,
+} from './useOfficerStreams'
 
 const channelLabels: Record<StreamPlatform, string> = {
   twitch: 'Twitch login',
@@ -196,6 +213,7 @@ const maxReasonLength = 500
 
 function PendingSubmission({ stream, onResolved }: { stream: ManagedStream; onResolved: (message: string) => void }) {
   const resolve = useResolveStream()
+  const block = useBlockFromStream()
   const [reason, setReason] = useState('')
 
   function decide(event: FormEvent, status: StreamDecision) {
@@ -203,6 +221,13 @@ function PendingSubmission({ stream, onResolved }: { stream: ManagedStream; onRe
     resolve.mutate(
       { id: stream.id, status, reason: reason.trim() },
       { onSuccess: () => onResolved(`${status === 'approved' ? 'Approved' : 'Declined'} ${stream.streamerName}.`) },
+    )
+  }
+
+  function blockFrom(scope: StreamBlockScope) {
+    block.mutate(
+      { id: stream.id, scope, reason: reason.trim() },
+      { onSuccess: () => onResolved(scope === 'user' ? `Blocked ${stream.ownerName}.` : `Blocked ${stream.handle ?? stream.channel}.`) },
     )
   }
 
@@ -224,7 +249,7 @@ function PendingSubmission({ stream, onResolved }: { stream: ManagedStream; onRe
       </dl>
       <form className={styles.editForm}>
         <label className={styles.field}>
-          <span>Reason for declining (optional)</span>
+          <span>Reason (optional)</span>
           <input value={reason} maxLength={maxReasonLength} onChange={(event) => setReason(event.target.value)} />
         </label>
         <div className={styles.actions}>
@@ -239,14 +264,140 @@ function PendingSubmission({ stream, onResolved }: { stream: ManagedStream; onRe
           >
             Decline
           </button>
+          <button type="button" className={`${styles.button} ${styles.dangerButton}`} disabled={block.isPending} onClick={() => blockFrom('user')}>
+            Block submitter
+          </button>
+          <button type="button" className={`${styles.button} ${styles.dangerButton}`} disabled={block.isPending} onClick={() => blockFrom('channel')}>
+            Block channel
+          </button>
         </div>
         {resolve.isError && (
           <p role="alert" className={styles.error}>
             {resolve.error.message}
           </p>
         )}
+        {block.isError && (
+          <p role="alert" className={styles.error}>
+            {block.error.message}
+          </p>
+        )}
       </form>
     </li>
+  )
+}
+
+function describeBlock(block: StreamBlock): string {
+  if (block.kind === 'user') {
+    return `Member ${block.userName ?? 'who has left'}`
+  }
+  return `${block.platform ? streamPlatformNames[block.platform] : ''} channel ${block.channel ?? ''}`
+}
+
+function BlockRow({ block, onUnblocked }: { block: StreamBlock; onUnblocked: (message: string) => void }) {
+  const unblock = useUnblock()
+  const description = describeBlock(block)
+
+  return (
+    <li className={`card ${styles.row}`} aria-label={description}>
+      <dl className={styles.detailList}>
+        <dt>Blocked</dt>
+        <dd>{description}</dd>
+        <dt>Reason</dt>
+        <dd>{block.reason || 'None'}</dd>
+      </dl>
+      <div className={styles.actions}>
+        <button
+          type="button"
+          className={styles.button}
+          disabled={unblock.isPending}
+          onClick={() => unblock.mutate(block.id, { onSuccess: () => onUnblocked(`Unblocked ${description}.`) })}
+        >
+          Unblock
+        </button>
+      </div>
+      {unblock.isError && (
+        <p role="alert" className={styles.error}>
+          {unblock.error.message}
+        </p>
+      )}
+    </li>
+  )
+}
+
+function BlockChannelForm({ onBlocked }: { onBlocked: (message: string) => void }) {
+  const block = useBlockChannel()
+  const [platform, setPlatform] = useState<StreamPlatform>('twitch')
+  const [channel, setChannel] = useState('')
+  const [reason, setReason] = useState('')
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    block.mutate(
+      { platform, channel, reason: reason.trim() },
+      {
+        onSuccess: () => {
+          onBlocked(`Blocked ${channel.trim()}.`)
+          setChannel('')
+          setReason('')
+        },
+      },
+    )
+  }
+
+  return (
+    <form className={`card ${styles.addForm}`} aria-label="Block a channel" onSubmit={submit}>
+      <label className={styles.field}>
+        <span>Platform</span>
+        <select value={platform} onChange={(event) => setPlatform(event.target.value as StreamPlatform)}>
+          <option value="twitch">{streamPlatformNames.twitch}</option>
+          <option value="youtube">{streamPlatformNames.youtube}</option>
+        </select>
+      </label>
+      <label className={styles.field}>
+        <span>{channelLabels[platform]}</span>
+        <input value={channel} onChange={(event) => setChannel(event.target.value)} required />
+      </label>
+      <label className={styles.field}>
+        <span>Reason (optional)</span>
+        <input value={reason} maxLength={maxReasonLength} onChange={(event) => setReason(event.target.value)} />
+      </label>
+      <div className={styles.actions}>
+        <button type="submit" className={`${styles.button} ${styles.dangerButton}`} disabled={block.isPending}>
+          Block channel
+        </button>
+      </div>
+      {block.isError && (
+        <p role="alert" className={styles.error}>
+          {block.error.message}
+        </p>
+      )}
+    </form>
+  )
+}
+
+function Blocks({ onChanged }: { onChanged: (message: string) => void }) {
+  const blocks = useStreamBlocks()
+
+  return (
+    <>
+      <h2 className={styles.subtitle}>Blocks</h2>
+      <p className={styles.noticeText}>
+        Blocked members cannot submit channels, and blocked channels cannot be submitted. Officers can still add a
+        blocked channel directly.
+      </p>
+      {blocks.isError && <p className={styles.noticeText}>Blocks could not be loaded.</p>}
+      {blocks.isSuccess &&
+        (blocks.data.length === 0 ? (
+          <p className={styles.noticeText}>Nothing is blocked.</p>
+        ) : (
+          <ul className={styles.list} aria-label="Blocks">
+            {blocks.data.map((block) => (
+              <BlockRow key={block.id} block={block} onUnblocked={onChanged} />
+            ))}
+          </ul>
+        ))}
+      <BlockChannelForm onBlocked={onChanged} />
+    </>
   )
 }
 
@@ -326,6 +477,8 @@ export function OfficerStreams() {
             ))}
           </ul>
         ))}
+
+      <Blocks onChanged={setLastChange} />
     </section>
   )
 }

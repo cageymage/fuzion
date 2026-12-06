@@ -1,8 +1,18 @@
-import type { ManagedStream, Stream, StreamChannelInput, StreamDecision, SuggestedVideo } from '../types/streams'
+import type {
+  ManagedStream,
+  Stream,
+  StreamBlock,
+  StreamBlockInput,
+  StreamBlockScope,
+  StreamChannelInput,
+  StreamDecision,
+  SuggestedVideo,
+} from '../types/streams'
 import { apiDelete, apiGet, apiGetOptional, apiSend } from './client'
 
 export const managedStreamsQueryKey = ['streams', 'manage'] as const
 export const pendingStreamCountQueryKey = ['streams', 'pending-count'] as const
+export const streamBlocksQueryKey = ['streams', 'blocks'] as const
 export const myStreamsQueryKey = ['me', 'streams'] as const
 
 export function fetchLiveStreams(): Promise<Stream[]> {
@@ -51,4 +61,21 @@ export function fetchPendingStreamCount(): Promise<{ pending: number }> {
 
 export function resolveStream(id: string, status: StreamDecision, reason: string): Promise<ManagedStream> {
   return apiSend<ManagedStream>('PATCH', `/streams/${id}`, { status, reason })
+}
+
+export function fetchStreamBlocks(): Promise<StreamBlock[]> {
+  return apiGet<StreamBlock[]>('/streams/blocks')
+}
+
+export function blockStreamChannel(input: StreamBlockInput): Promise<StreamBlock> {
+  const { platform, channel, reason } = input
+  return apiSend<StreamBlock>('POST', '/streams/blocks', { platform, channel, reason })
+}
+
+export function blockFromStream(id: string, scope: StreamBlockScope, reason: string): Promise<StreamBlock> {
+  return apiSend<StreamBlock>('POST', `/streams/${id}/block`, { scope, reason })
+}
+
+export function unblockStream(id: string): Promise<void> {
+  return apiDelete(`/streams/blocks/${id}`)
 }

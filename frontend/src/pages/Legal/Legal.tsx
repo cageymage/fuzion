@@ -62,7 +62,9 @@ export function Legal() {
             submit it and keep its Twitch user ID or YouTube handle and avatar. Officers can see
             every submission. Once approved, the display name, avatar and channel link are shown
             publicly on the Streams page and the home page. You can withdraw a pending or declined
-            submission yourself, and ask an officer to remove an approved one.
+            submission yourself, and ask an officer to remove an approved one. Officers can also
+            block a member or a channel from submitting, and we keep that block with the officer&apos;s
+            optional reason until an officer lifts it.
           </li>
           <li>
             Roster display choice: whether the Roster page shows alts is saved in your
