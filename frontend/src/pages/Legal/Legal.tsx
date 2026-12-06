@@ -30,7 +30,8 @@ export function Legal() {
           <li>
             Discord server check: when you log in, we also ask Discord which servers you are in,
             only to record whether you are in the guild&apos;s Discord server. We store that yes or
-            no, not the list, and use it to decide who can answer guild surveys.
+            no, not the list, and use it to decide who can answer guild surveys, submit art and
+            screenshots, and submit a stream channel.
           </li>
           <li>
             Battle.net link: if you choose to link Battle.net on your dashboard, your Battle.net ID
@@ -53,6 +54,15 @@ export function Legal() {
             Survey responses: your answers, the guild name you optionally enter, and your Discord
             username at the time you respond. Officers can see these per person, and the public
             results show totals only.
+          </li>
+          <li>
+            Stream channels: if you submit your Twitch or YouTube channel, the channel, the
+            display name you enter, your Discord account as the submitter, and an officer&apos;s
+            decision with its optional reason. We check the channel with Twitch or YouTube when you
+            submit it and keep its Twitch user ID or YouTube handle and avatar. Officers can see
+            every submission. Once approved, the display name, avatar and channel link are shown
+            publicly on the Streams page and the home page. You can withdraw a pending or declined
+            submission yourself, and ask an officer to remove an approved one.
           </li>
           <li>
             Roster display choice: whether the Roster page shows alts is saved in your

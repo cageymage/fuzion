@@ -1,7 +1,9 @@
-import type { ManagedStream, Stream, StreamChannelInput, SuggestedVideo } from '../types/streams'
+import type { ManagedStream, Stream, StreamChannelInput, StreamDecision, SuggestedVideo } from '../types/streams'
 import { apiDelete, apiGet, apiGetOptional, apiSend } from './client'
 
 export const managedStreamsQueryKey = ['streams', 'manage'] as const
+export const pendingStreamCountQueryKey = ['streams', 'pending-count'] as const
+export const myStreamsQueryKey = ['me', 'streams'] as const
 
 export function fetchLiveStreams(): Promise<Stream[]> {
   return apiGet<Stream[]>('/streams/live')
@@ -29,4 +31,24 @@ export function updateStream(id: string, input: Omit<StreamChannelInput, 'platfo
 
 export function deleteStream(id: string): Promise<void> {
   return apiDelete(`/streams/${id}`)
+}
+
+export function fetchMyStreams(): Promise<ManagedStream[]> {
+  return apiGet<ManagedStream[]>('/me/streams')
+}
+
+export function submitStream(input: StreamChannelInput): Promise<ManagedStream> {
+  return apiSend<ManagedStream>('POST', '/me/streams', input)
+}
+
+export function withdrawStream(id: string): Promise<void> {
+  return apiDelete(`/me/streams/${id}`)
+}
+
+export function fetchPendingStreamCount(): Promise<{ pending: number }> {
+  return apiGet<{ pending: number }>('/streams/pending-count')
+}
+
+export function resolveStream(id: string, status: StreamDecision, reason: string): Promise<ManagedStream> {
+  return apiSend<ManagedStream>('PATCH', `/streams/${id}`, { status, reason })
 }

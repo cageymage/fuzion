@@ -194,7 +194,7 @@ describe('Legal', () => {
     renderWithProviders(<Legal />)
 
     expect(screen.getByRole('region', { name: 'Privacy policy' })).toHaveTextContent(
-      "Discord server check: when you log in, we also ask Discord which servers you are in, only to record whether you are in the guild's Discord server. We store that yes or no, not the list, and use it to decide who can answer guild surveys.",
+      "Discord server check: when you log in, we also ask Discord which servers you are in, only to record whether you are in the guild's Discord server. We store that yes or no, not the list, and use it to decide who can answer guild surveys, submit art and screenshots, and submit a stream channel.",
     )
   })
 
@@ -212,5 +212,13 @@ describe('Legal', () => {
     expect(
       screen.getByRole('region', { name: 'Blizzard and World of Warcraft' }),
     ).toHaveTextContent('not affiliated with or endorsed by Blizzard Entertainment')
+  })
+
+  it('should describe the stream channel data stored and what becomes public when the page renders', () => {
+    renderWithProviders(<Legal />)
+
+    expect(screen.getByRole('region', { name: 'Privacy policy' })).toHaveTextContent(
+      "Stream channels: if you submit your Twitch or YouTube channel, the channel, the display name you enter, your Discord account as the submitter, and an officer's decision with its optional reason. We check the channel with Twitch or YouTube when you submit it and keep its Twitch user ID or YouTube handle and avatar. Officers can see every submission. Once approved, the display name, avatar and channel link are shown publicly on the Streams page and the home page. You can withdraw a pending or declined submission yourself, and ask an officer to remove an approved one.",
+    )
   })
 })

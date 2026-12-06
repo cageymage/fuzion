@@ -34,6 +34,8 @@ export interface ManagedStream {
   handle: string | null
   channelUrl: string
   status: StreamStatus
+  ownerName: string | null
+  declineReason: string
 }
 
 export interface StreamChannelInput {
@@ -41,3 +43,5 @@ export interface StreamChannelInput {
   channel: string
   streamerName: string
 }
+
+export type StreamDecision = 'approved' | 'declined'

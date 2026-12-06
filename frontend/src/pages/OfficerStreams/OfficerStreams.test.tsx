@@ -190,4 +190,111 @@ describe('OfficerStreams', () => {
     expect(within(row).getByRole('button', { name: 'Remove' })).toBeInTheDocument()
     expect(deleted).toBe(false)
   })
+
+  const pendingSubmission = {
+    id: 'stream-9',
+    streamerName: 'Emberfist',
+    platform: 'twitch',
+    channel: 'emberfist',
+    handle: null,
+    channelUrl: 'https://twitch.tv/emberfist',
+    status: 'pending',
+    ownerName: 'Ember',
+    declineReason: '',
+  }
+
+  it('should list each pending submission with who submitted it when an officer opens the page', async () => {
+    server.use(http.get('/api/streams/manage', () => HttpResponse.json([pendingSubmission])))
+
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const list = await screen.findByRole('list', { name: 'Pending submissions' })
+    expect(definitions(within(list).getByRole('listitem', { name: 'Submission Emberfist' }))).toEqual([
+      'Emberfist',
+      'Twitch',
+      'emberfist',
+      'Ember',
+    ])
+  })
+
+  it('should say no submissions are waiting when every channel is already reviewed', async () => {
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    expect(await screen.findByText('No submissions are waiting.')).toBeInTheDocument()
+  })
+
+  it('should send an approval when the officer approves a submission', async () => {
+    const user = userEvent.setup()
+    let patchBody: unknown
+    server.use(
+      http.get('/api/streams/manage', () => HttpResponse.json([pendingSubmission])),
+      http.patch('/api/streams/stream-9', async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ ...pendingSubmission, status: 'approved' })
+      }),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const item = await screen.findByRole('listitem', { name: 'Submission Emberfist' })
+    await user.click(within(item).getByRole('button', { name: 'Approve' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Approved Emberfist.')
+    expect(patchBody).toEqual({ status: 'approved', reason: '' })
+  })
+
+  it('should send the reason when the officer declines a submission', async () => {
+    const user = userEvent.setup()
+    let patchBody: unknown
+    server.use(
+      http.get('/api/streams/manage', () => HttpResponse.json([pendingSubmission])),
+      http.patch('/api/streams/stream-9', async ({ request }) => {
+        patchBody = await request.json()
+        return HttpResponse.json({ ...pendingSubmission, status: 'declined' })
+      }),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const item = await screen.findByRole('listitem', { name: 'Submission Emberfist' })
+    await user.type(within(item).getByRole('textbox', { name: 'Reason for declining (optional)' }), ' Use your main ')
+    await user.click(within(item).getByRole('button', { name: 'Decline' }))
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Declined Emberfist.')
+    expect(patchBody).toEqual({ status: 'declined', reason: 'Use your main' })
+  })
+
+  it("should show the server's message when resolving a submission fails", async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get('/api/streams/manage', () => HttpResponse.json([pendingSubmission])),
+      http.patch('/api/streams/stream-9', () =>
+        HttpResponse.json({ error: 'that submission is no longer pending' }, { status: 409 }),
+      ),
+    )
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const item = await screen.findByRole('listitem', { name: 'Submission Emberfist' })
+    await user.click(within(item).getByRole('button', { name: 'Approve' }))
+
+    expect(await within(item).findByRole('alert')).toHaveTextContent('that submission is no longer pending')
+  })
+
+  it('should show a declined channel with its submitter and reason under Channels', async () => {
+    server.use(
+      http.get('/api/streams/manage', () =>
+        HttpResponse.json([{ ...pendingSubmission, status: 'declined', declineReason: 'Use your main' }]),
+      ),
+    )
+
+    renderWithProviders(<OfficerStreams />, '/officer/streams')
+
+    const list = await screen.findByRole('list', { name: 'Channels' })
+    expect(definitions(within(list).getByRole('listitem', { name: 'Emberfist' }))).toEqual([
+      'Emberfist',
+      'Twitch',
+      'emberfist',
+      'declined',
+      'Ember',
+      'Use your main',
+    ])
+  })
 })

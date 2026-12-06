@@ -1,8 +1,8 @@
 package streams
 
 import (
-	"errors"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 
@@ -26,9 +26,18 @@ func (h *Handler) Register(r chi.Router) {
 	r.Get("/streams/live", h.listLive)
 	r.Get("/streams/suggested-video", h.suggestedVideo)
 
+	r.Group(func(member chi.Router) {
+		member.Use(auth.RequireUser)
+		member.Get("/me/streams", h.listMine)
+		member.Delete("/me/streams/{id}", h.withdraw)
+	})
+	r.With(auth.RequireGuildMember).Post("/me/streams", h.submit)
+
 	r.Group(func(officer chi.Router) {
 		officer.Use(auth.RequireOfficer)
 		officer.Get("/streams/manage", h.listManaged)
+		officer.Get("/streams/pending-count", h.countPending)
+		officer.Patch("/streams/{id}", h.resolve)
 		officer.Post("/streams", h.create)
 		officer.Put("/streams/{id}", h.update)
 		officer.Delete("/streams/{id}", h.delete)
@@ -164,6 +173,10 @@ func writeError(w http.ResponseWriter, r *http.Request, action string, err error
 		{ErrTwitchUnavailable, http.StatusBadGateway},
 		{ErrYouTubeNotFound, http.StatusUnprocessableEntity},
 		{ErrYouTubeUnavailable, http.StatusBadGateway},
+		{ErrAlreadySubmitted, http.StatusConflict},
+		{ErrNotYours, http.StatusForbidden},
+		{ErrNotPending, http.StatusConflict},
+		{ErrNotWithdrawable, http.StatusConflict},
 	} {
 		if errors.Is(err, mapped.sentinel) {
 			if mapped.sentinel == ErrTwitchUnavailable || mapped.sentinel == ErrYouTubeUnavailable {
@@ -175,4 +188,68 @@ func writeError(w http.ResponseWriter, r *http.Request, action string, err error
 	}
 	slog.ErrorContext(r.Context(), action, "error", err)
 	writeJSON(w, http.StatusInternalServerError, map[string]string{"error": action + " failed"})
+}
+
+func (h *Handler) listMine(w http.ResponseWriter, r *http.Request) {
+	user, _ := auth.UserFrom(r.Context())
+	owned, err := h.service.ListMine(r.Context(), user.ID)
+	if err != nil {
+		writeError(w, r, "list my streams", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, owned)
+}
+
+func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
+	var req SaveRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	user, _ := auth.UserFrom(r.Context())
+	submitted, err := h.service.Submit(r.Context(), user.ID, req)
+	if err != nil {
+		writeError(w, r, "submit stream", err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, submitted)
+}
+
+func (h *Handler) withdraw(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	user, _ := auth.UserFrom(r.Context())
+	if err := h.service.Withdraw(r.Context(), user.ID, id); err != nil {
+		writeError(w, r, "withdraw stream", err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	var req ResolveRequest
+	if !decodeBody(w, r, &req) {
+		return
+	}
+	officer, _ := auth.UserFrom(r.Context())
+	resolved, err := h.service.Resolve(r.Context(), id, officer.ID, req)
+	if err != nil {
+		writeError(w, r, "resolve stream", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, resolved)
+}
+
+func (h *Handler) countPending(w http.ResponseWriter, r *http.Request) {
+	n, err := h.service.CountPending(r.Context())
+	if err != nil {
+		writeError(w, r, "count pending streams", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"pending": n})
 }

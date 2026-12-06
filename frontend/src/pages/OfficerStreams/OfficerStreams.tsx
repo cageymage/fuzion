@@ -2,9 +2,9 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../api/client'
 import { useLoginUrl } from '../../hooks/useLoginUrl'
-import { streamPlatformNames, type ManagedStream, type StreamPlatform } from '../../types/streams'
+import { streamPlatformNames, type ManagedStream, type StreamDecision, type StreamPlatform } from '../../types/streams'
 import styles from './OfficerStreams.module.css'
-import { useCreateStream, useDeleteStream, useManagedStreams, useUpdateStream } from './useOfficerStreams'
+import { useCreateStream, useDeleteStream, useManagedStreams, useResolveStream, useUpdateStream } from './useOfficerStreams'
 
 const channelLabels: Record<StreamPlatform, string> = {
   twitch: 'Twitch login',
@@ -142,6 +142,18 @@ function ChannelRow({ stream, onChanged }: ChannelRowProps) {
             </dd>
             <dt>Status</dt>
             <dd className={styles.status}>{stream.status}</dd>
+            {stream.ownerName && (
+              <>
+                <dt>Submitted by</dt>
+                <dd>{stream.ownerName}</dd>
+              </>
+            )}
+            {stream.declineReason && (
+              <>
+                <dt>Decline reason</dt>
+                <dd>{stream.declineReason}</dd>
+              </>
+            )}
           </dl>
           <div className={styles.actions}>
             <button type="button" className={styles.button} onClick={() => setEditing(true)}>
@@ -180,6 +192,64 @@ function ChannelRow({ stream, onChanged }: ChannelRowProps) {
   )
 }
 
+const maxReasonLength = 500
+
+function PendingSubmission({ stream, onResolved }: { stream: ManagedStream; onResolved: (message: string) => void }) {
+  const resolve = useResolveStream()
+  const [reason, setReason] = useState('')
+
+  function decide(event: FormEvent, status: StreamDecision) {
+    event.preventDefault()
+    resolve.mutate(
+      { id: stream.id, status, reason: reason.trim() },
+      { onSuccess: () => onResolved(`${status === 'approved' ? 'Approved' : 'Declined'} ${stream.streamerName}.`) },
+    )
+  }
+
+  return (
+    <li className={`card ${styles.row}`} aria-label={`Submission ${stream.streamerName}`}>
+      <dl className={styles.detailList}>
+        <dt>Name</dt>
+        <dd>{stream.streamerName}</dd>
+        <dt>Platform</dt>
+        <dd>{streamPlatformNames[stream.platform]}</dd>
+        <dt>Channel</dt>
+        <dd>
+          <a href={stream.channelUrl} target="_blank" rel="noreferrer">
+            {stream.handle ?? stream.channel}
+          </a>
+        </dd>
+        <dt>Submitted by</dt>
+        <dd>{stream.ownerName}</dd>
+      </dl>
+      <form className={styles.editForm}>
+        <label className={styles.field}>
+          <span>Reason for declining (optional)</span>
+          <input value={reason} maxLength={maxReasonLength} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        <div className={styles.actions}>
+          <button type="submit" className={styles.button} disabled={resolve.isPending} onClick={(event) => decide(event, 'approved')}>
+            Approve
+          </button>
+          <button
+            type="submit"
+            className={`${styles.button} ${styles.dangerButton}`}
+            disabled={resolve.isPending}
+            onClick={(event) => decide(event, 'declined')}
+          >
+            Decline
+          </button>
+        </div>
+        {resolve.isError && (
+          <p role="alert" className={styles.error}>
+            {resolve.error.message}
+          </p>
+        )}
+      </form>
+    </li>
+  )
+}
+
 function AccessDenied({ anonymous }: { anonymous: boolean }) {
   const loginUrl = useLoginUrl()
   return (
@@ -196,6 +266,8 @@ function AccessDenied({ anonymous }: { anonymous: boolean }) {
 export function OfficerStreams() {
   const streams = useManagedStreams()
   const [lastChange, setLastChange] = useState<string | null>(null)
+  const pending = streams.data?.filter((stream) => stream.status === 'pending') ?? []
+  const others = streams.data?.filter((stream) => stream.status !== 'pending') ?? []
 
   if (streams.error instanceof ApiError && [401, 403].includes(streams.error.status)) {
     return (
@@ -223,6 +295,21 @@ export function OfficerStreams() {
         </p>
       )}
 
+      {streams.isSuccess && (
+        <>
+          <h2 className={styles.subtitle}>Pending submissions</h2>
+          {pending.length === 0 ? (
+            <p className={styles.noticeText}>No submissions are waiting.</p>
+          ) : (
+            <ul className={styles.list} aria-label="Pending submissions">
+              {pending.map((stream) => (
+                <PendingSubmission key={stream.id} stream={stream} onResolved={setLastChange} />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
       <h2 className={styles.subtitle}>Add a channel</h2>
       <AddChannelForm onAdded={(name) => setLastChange(`Added ${name}.`)} />
 
@@ -230,11 +317,11 @@ export function OfficerStreams() {
       {streams.isPending && <p className={styles.noticeText}>Loading channels…</p>}
       {streams.isError && <p className={styles.noticeText}>Channels could not be loaded.</p>}
       {streams.isSuccess &&
-        (streams.data.length === 0 ? (
+        (others.length === 0 ? (
           <p className={styles.noticeText}>No channels yet.</p>
         ) : (
           <ul className={styles.list} aria-label="Channels">
-            {streams.data.map((stream) => (
+            {others.map((stream) => (
               <ChannelRow key={stream.id} stream={stream} onChanged={setLastChange} />
             ))}
           </ul>

@@ -7,6 +7,7 @@ import { renderWithProviders } from '../../testUtils'
 import type { AuthUser } from '../../types/auth'
 import type { RankRequest } from '../../types/rankRequests'
 import type { Character, CharacterProfession } from '../../types/roster'
+import type { ManagedStream } from '../../types/streams'
 import { Dashboard } from './Dashboard'
 
 const unlinkedMember: AuthUser = {
@@ -784,5 +785,165 @@ describe('Dashboard', () => {
     await screen.findByRole('region', { name: 'Your characters' })
     expect(screen.queryByRole('link', { name: 'Rank requests' })).not.toBeInTheDocument()
     expect(countRequested).toBe(false)
+  })
+
+  function myStream(overrides: Partial<ManagedStream>): ManagedStream {
+    return {
+      id: 'my-stream-1',
+      streamerName: 'Thundermane',
+      platform: 'twitch',
+      channel: 'thundermane',
+      handle: null,
+      channelUrl: 'https://twitch.tv/thundermane',
+      status: 'pending',
+      ownerName: 'thundermane',
+      declineReason: '',
+      ...overrides,
+    }
+  }
+
+  it('should show the review status of each of my channels when I have submitted some', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () =>
+        HttpResponse.json([
+          myStream({}),
+          myStream({
+            id: 'my-stream-2',
+            streamerName: 'Moonveil',
+            platform: 'youtube',
+            channel: 'UCaaaaaaaaaaaaaaaaaaaaaa',
+            handle: '@moonveil',
+            status: 'declined',
+            declineReason: 'Please use your main channel',
+          }),
+        ]),
+      ),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const list = await screen.findByRole('list', { name: 'My channels' })
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent)).toEqual([
+      'Thundermane on Twitch (thundermane)Waiting for an officer to review it.Withdraw',
+      'Moonveil on YouTube (@moonveil)Declined: Please use your main channelRemove',
+    ])
+  })
+
+  it('should send the platform, channel and name when a guild member submits a channel', async () => {
+    const user = userEvent.setup()
+    let postBody: unknown
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.post('/api/me/streams', async ({ request }) => {
+        postBody = await request.json()
+        return HttpResponse.json(myStream({}), { status: 201 })
+      }),
+    )
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const form = await screen.findByRole('form', { name: 'Submit a channel' })
+    await user.type(within(form).getByRole('textbox', { name: 'Twitch login' }), 'thundermane')
+    await user.type(within(form).getByRole('textbox', { name: 'Display name' }), 'Thundermane')
+    await user.click(within(form).getByRole('button', { name: 'Submit channel' }))
+
+    expect(await within(form).findByRole('status')).toHaveTextContent(
+      'Submitted. An officer will review it before it shows on the site.',
+    )
+    expect(postBody).toEqual({ platform: 'twitch', channel: 'thundermane', streamerName: 'Thundermane' })
+  })
+
+  it("should show the server's message when a submission is rejected", async () => {
+    const user = userEvent.setup()
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.post('/api/me/streams', () =>
+        HttpResponse.json({ error: 'you already have a channel on that platform' }, { status: 409 }),
+      ),
+    )
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const form = await screen.findByRole('form', { name: 'Submit a channel' })
+    await user.type(within(form).getByRole('textbox', { name: 'Twitch login' }), 'thundermane')
+    await user.type(within(form).getByRole('textbox', { name: 'Display name' }), 'Thundermane')
+    await user.click(within(form).getByRole('button', { name: 'Submit channel' }))
+
+    expect(await within(form).findByRole('alert')).toHaveTextContent('you already have a channel on that platform')
+  })
+
+  it('should say only guild Discord members can submit a channel when I am not in the guild server', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json({ ...unlinkedMember, isGuildMember: false })))
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    expect(
+      await screen.findByText("Only members of the guild's Discord server can submit a channel."),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Submit a channel' })).not.toBeInTheDocument()
+  })
+
+  it('should delete the submission when I withdraw a pending channel', async () => {
+    const user = userEvent.setup()
+    let withdrawn = false
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () => HttpResponse.json(withdrawn ? [] : [myStream({})])),
+      http.delete('/api/me/streams/my-stream-1', () => {
+        withdrawn = true
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    await user.click(await screen.findByRole('button', { name: 'Withdraw' }))
+
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'My channels' })).not.toBeInTheDocument())
+    expect(withdrawn).toBe(true)
+  })
+
+  it('should delete the submission when I remove a declined channel', async () => {
+    const user = userEvent.setup()
+    let removed = false
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () =>
+        HttpResponse.json(removed ? [] : [myStream({ status: 'declined', declineReason: 'Please use your main channel' })]),
+      ),
+      http.delete('/api/me/streams/my-stream-1', () => {
+        removed = true
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'My channels' })).not.toBeInTheDocument())
+    expect(removed).toBe(true)
+  })
+
+  it('should not offer to withdraw an approved channel when I list my channels', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () => HttpResponse.json([myStream({ status: 'approved' })])),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const list = await screen.findByRole('list', { name: 'My channels' })
+    expect(within(list).getByText('Approved. It shows on the Streams page.')).toBeInTheDocument()
+    expect(within(list).queryByRole('button')).not.toBeInTheDocument()
+  })
+
+  it('should show officers how many stream submissions are waiting on the Streams link', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(officer)),
+      http.get('/api/streams/pending-count', () => HttpResponse.json({ pending: 2 })),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const section = await screen.findByRole('region', { name: 'Officer' })
+    expect(await within(section).findByText('2 to review')).toBeInTheDocument()
   })
 })
