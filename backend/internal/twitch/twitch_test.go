@@ -292,36 +292,7 @@ func TestLiveStreams_ReturnsError_WhenCredentialsAreRejected(t *testing.T) {
 	}
 }
 
-func TestAvatars_ReturnsProfileImagesByLogin_WhenTwitchResponds(t *testing.T) {
-	// given Twitch knows two of the three requested users
-	fake := newFakeTwitch(t)
-	fake.users = []map[string]any{
-		{"login": "thundermane", "profile_image_url": "https://static-cdn.jtvnw.net/jtv_user_pictures/thundermane.png"},
-		{"login": "Moonveil", "profile_image_url": "https://static-cdn.jtvnw.net/jtv_user_pictures/moonveil.png"},
-	}
-
-	// when I ask for their avatars
-	got, err := fake.client().Avatars(context.Background(), []string{"thundermane", "moonveil", "ghost"})
-
-	// then I expect a profile image per known login, keyed by lowercase login
-	if err != nil {
-		t.Fatalf("Avatars: %v", err)
-	}
-	want := map[string]string{
-		"thundermane": "https://static-cdn.jtvnw.net/jtv_user_pictures/thundermane.png",
-		"moonveil":    "https://static-cdn.jtvnw.net/jtv_user_pictures/moonveil.png",
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("unexpected avatars (-want +got):\n%s", diff)
-	}
-	for _, part := range []string{"login=thundermane", "login=moonveil", "login=ghost"} {
-		if !strings.Contains(fake.usersURL[0], part) {
-			t.Errorf("expected query %q to contain %q", fake.usersURL[0], part)
-		}
-	}
-}
-
-func TestAvatars_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
+func TestUsers_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
 	// given a client that has already asked which channels are live
 	fake := newFakeTwitch(t)
 	client := fake.client()
@@ -329,9 +300,9 @@ func TestAvatars_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
 		t.Fatalf("LiveStreams: %v", err)
 	}
 
-	// when I ask for avatars
-	if _, err := client.Avatars(context.Background(), []string{"thundermane"}); err != nil {
-		t.Fatalf("Avatars: %v", err)
+	// when I look a login up
+	if _, err := client.Users(context.Background(), []string{"thundermane"}); err != nil {
+		t.Fatalf("Users: %v", err)
 	}
 
 	// then I expect only one token request in total
@@ -340,13 +311,13 @@ func TestAvatars_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
 	}
 }
 
-func TestAvatars_ReturnsError_WhenTwitchRespondsWithServerError(t *testing.T) {
+func TestUsers_ReturnsError_WhenTwitchRespondsWithServerError(t *testing.T) {
 	// given Twitch is down
 	fake := newFakeTwitch(t)
 	fake.status = http.StatusInternalServerError
 
-	// when I ask for avatars
-	_, err := fake.client().Avatars(context.Background(), []string{"thundermane"})
+	// when I look a login up
+	_, err := fake.client().Users(context.Background(), []string{"thundermane"})
 
 	// then I expect an error
 	if err == nil {

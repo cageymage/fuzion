@@ -901,6 +901,27 @@ describe('Dashboard', () => {
     expect(withdrawn).toBe(true)
   })
 
+  it('should delete the submission when I remove a declined channel', async () => {
+    const user = userEvent.setup()
+    let removed = false
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () =>
+        HttpResponse.json(removed ? [] : [myStream({ status: 'declined', declineReason: 'Please use your main channel' })]),
+      ),
+      http.delete('/api/me/streams/my-stream-1', () => {
+        removed = true
+        return new HttpResponse(null, { status: 204 })
+      }),
+    )
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    await user.click(await screen.findByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'My channels' })).not.toBeInTheDocument())
+    expect(removed).toBe(true)
+  })
+
   it('should not offer to withdraw an approved channel when I list my channels', async () => {
     server.use(
       http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),

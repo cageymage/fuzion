@@ -40,7 +40,7 @@ type LiveStream struct {
 }
 
 // A Client is meant to live for one job run: it keeps the app token it fetched
-// so LiveStreams and Avatars share one, and is not safe for concurrent use.
+// so LiveStreams and the user lookups share one, and is not safe for concurrent use.
 type Client struct {
 	cfg        Config
 	httpClient *http.Client
@@ -90,20 +90,6 @@ func (c *Client) Users(ctx context.Context, logins []string) ([]User, error) {
 // UsersByID is Users for account IDs, which survive a login rename.
 func (c *Client) UsersByID(ctx context.Context, ids []string) ([]User, error) {
 	return c.lookupUsers(ctx, "id", ids)
-}
-
-// Avatars returns each known user's profile image URL keyed by lowercase login;
-// logins Twitch does not know are absent.
-func (c *Client) Avatars(ctx context.Context, logins []string) (map[string]string, error) {
-	users, err := c.Users(ctx, logins)
-	if err != nil {
-		return nil, err
-	}
-	avatars := make(map[string]string, len(users))
-	for _, u := range users {
-		avatars[u.Login] = u.ProfileImageURL
-	}
-	return avatars, nil
 }
 
 func (c *Client) lookupUsers(ctx context.Context, param string, keys []string) ([]User, error) {

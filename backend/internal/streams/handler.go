@@ -246,7 +246,8 @@ func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) {
 	if !decodeBody(w, r, &req) {
 		return
 	}
-	resolved, err := h.service.Resolve(r.Context(), id, req)
+	officer, _ := auth.UserFrom(r.Context())
+	resolved, err := h.service.Resolve(r.Context(), id, officer.ID, req)
 	if err != nil {
 		writeError(w, r, "resolve stream", err)
 		return

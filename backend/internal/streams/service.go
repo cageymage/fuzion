@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/cageymage/fuzion/backend/internal/clock"
 	"github.com/cageymage/fuzion/backend/internal/twitch"
 	"github.com/cageymage/fuzion/backend/internal/youtube"
 )
@@ -28,7 +29,7 @@ const (
 
 var (
 	ErrNotFound           = errors.New("stream not found")
-	ErrChannelExists      = errors.New("that channel is already listed")
+	ErrChannelExists      = errors.New("that channel is already listed or waiting for review")
 	ErrTwitchUserNotFound = errors.New("twitch does not know that channel")
 	ErrTwitchUnavailable  = errors.New("twitch could not be reached, try again")
 	ErrYouTubeNotFound    = errors.New("youtube does not know that channel")
@@ -78,12 +79,13 @@ type SaveRequest struct {
 
 type Service struct {
 	repo        *Repo
+	clock       clock.Clock
 	twitchUsers TwitchUsers
 	youTube     YouTubeChannels
 }
 
-func NewService(repo *Repo, twitchUsers TwitchUsers, youTube YouTubeChannels) *Service {
-	return &Service{repo: repo, twitchUsers: twitchUsers, youTube: youTube}
+func NewService(repo *Repo, clock clock.Clock, twitchUsers TwitchUsers, youTube YouTubeChannels) *Service {
+	return &Service{repo: repo, clock: clock, twitchUsers: twitchUsers, youTube: youTube}
 }
 
 func (s *Service) LiveStreams(ctx context.Context) ([]Stream, error) {
@@ -334,6 +336,13 @@ func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest)
 // Withdraw lets a member take back a submission that is still pending or was declined;
 // once a channel is approved only an officer can remove it.
 func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID) error {
+	deleted, err := s.repo.DeleteUnapprovedOwnedBy(ctx, id, userID)
+	if err != nil {
+		return fmt.Errorf("withdraw stream %s: %w", id, err)
+	}
+	if deleted {
+		return nil
+	}
 	stream, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("load stream %s: %w", id, err)
@@ -341,16 +350,10 @@ func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID) error {
 	if stream.OwnerID == nil || *stream.OwnerID != userID {
 		return ErrNotYours
 	}
-	if stream.Status == StatusApproved {
-		return ErrNotWithdrawable
-	}
-	if err := s.repo.Delete(ctx, id); err != nil {
-		return fmt.Errorf("withdraw stream %s: %w", id, err)
-	}
-	return nil
+	return ErrNotWithdrawable
 }
 
-func (s *Service) Resolve(ctx context.Context, id uuid.UUID, req ResolveRequest) (ManagedStream, error) {
+func (s *Service) Resolve(ctx context.Context, id uuid.UUID, reviewer uuid.UUID, req ResolveRequest) (ManagedStream, error) {
 	reason := strings.TrimSpace(req.Reason)
 	switch {
 	case req.Status != StatusApproved && req.Status != StatusDeclined:
@@ -369,7 +372,7 @@ func (s *Service) Resolve(ctx context.Context, id uuid.UUID, req ResolveRequest)
 	if stream.Status != StatusPending {
 		return ManagedStream{}, ErrNotPending
 	}
-	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason)
+	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason, reviewer, s.clock.Now())
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("resolve stream %s: %w", id, err)
 	}
