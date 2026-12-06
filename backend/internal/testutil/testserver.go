@@ -74,6 +74,7 @@ type ServerOption func(*serverOptions)
 type serverOptions struct {
 	youTubePlaylistID    string
 	twitchCredentials    bool
+	twitchVerification   bool
 	recruitingWebhook    bool
 	announcementsWebhook bool
 	rankRequestsWebhook  bool
@@ -153,10 +154,16 @@ func WithoutTwitchCredentials() ServerOption {
 	return func(o *serverOptions) { o.twitchCredentials = false }
 }
 
+// WithoutTwitchVerification builds the server the way a deploy without
+// TWITCH_REDIRECT_URL runs: Twitch submissions wait for an officer.
+func WithoutTwitchVerification() ServerOption {
+	return func(o *serverOptions) { o.twitchVerification = false }
+}
+
 func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	t.Helper()
 
-	options := serverOptions{youTubePlaylistID: YouTubePlaylistID, twitchCredentials: true, recruitingWebhook: true, announcementsWebhook: true, rankRequestsWebhook: true, turnstile: true, raidHelperWebhookKey: RaidHelperWebhookKey, discordGuildID: DiscordGuildID, submissionStorage: SubmissionStorageLimit, submissionSlots: submissions.DefaultUploadSlots}
+	options := serverOptions{youTubePlaylistID: YouTubePlaylistID, twitchCredentials: true, twitchVerification: true, recruitingWebhook: true, announcementsWebhook: true, rankRequestsWebhook: true, turnstile: true, raidHelperWebhookKey: RaidHelperWebhookKey, discordGuildID: DiscordGuildID, submissionStorage: SubmissionStorageLimit, submissionSlots: submissions.DefaultUploadSlots}
 	for _, opt := range opts {
 		opt(&options)
 	}
@@ -189,6 +196,10 @@ func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	var twitchUsers streams.TwitchUsers
 	if options.twitchCredentials {
 		twitchUsers = twitch.NewLookup(fakeTwitch.Config(), fakeTwitch.Client())
+	}
+	var twitchOwnership streams.TwitchOwnership
+	if options.twitchVerification {
+		twitchOwnership = twitch.NewOwnership(fakeTwitch.Config(), TwitchRedirectURL, fakeTwitch.Client())
 	}
 
 	youTube := NewFakeYouTube(t)
@@ -228,7 +239,7 @@ func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 		Raids:          raids.NewHandler(raids.NewService(raids.NewRepo(db))),
 		RankRequests:   rankrequests.NewHandler(rankrequests.NewService(rankrequests.NewRepo(db), clock.Fixed(FixedNow), rankRequestsNotifier, SiteBaseURL)),
 		Roster:         roster.NewHandler(roster.NewService(roster.NewRepo(db))),
-		Streams:        streams.NewHandler(streams.NewService(streams.NewRepo(db), clock.Fixed(FixedNow), twitchUsers, youTubeClient, streams.WithTwitchOwnership(twitch.NewOwnership(fakeTwitch.Config(), TwitchRedirectURL, fakeTwitch.Client()))), suggestedVideos),
+		Streams:        streams.NewHandler(streams.NewService(streams.NewRepo(db), clock.Fixed(FixedNow), twitchUsers, youTubeClient, twitchOwnership), suggestedVideos),
 		Submissions:    submissions.NewHandler(submissions.NewService(submissions.NewRepo(db), clock.Fixed(FixedNow), !options.submissionsDisabled, options.submissionStorage), options.submissionSlots),
 		Surveys:        surveys.NewHandler(surveys.NewService(surveys.NewRepo(db), clock.Fixed(FixedNow))),
 		AllowedOrigins: []string{"http://localhost:5173"},

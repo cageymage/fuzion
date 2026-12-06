@@ -94,20 +94,10 @@ type Service struct {
 	ownership   TwitchOwnership
 }
 
-type ServiceOption func(*Service)
-
-// WithTwitchOwnership enables approving a Twitch submission once its owner signs in
-// on Twitch. Pass only a non-nil value: a typed nil would read as enabled.
-func WithTwitchOwnership(ownership TwitchOwnership) ServiceOption {
-	return func(s *Service) { s.ownership = ownership }
-}
-
-func NewService(repo *Repo, clock clock.Clock, twitchUsers TwitchUsers, youTube YouTubeChannels, opts ...ServiceOption) *Service {
-	s := &Service{repo: repo, clock: clock, twitchUsers: twitchUsers, youTube: youTube}
-	for _, opt := range opts {
-		opt(s)
-	}
-	return s
+// NewService takes a nil ownership when Twitch verification is not configured, which
+// leaves every Twitch submission on officer approval.
+func NewService(repo *Repo, clock clock.Clock, twitchUsers TwitchUsers, youTube YouTubeChannels, ownership TwitchOwnership) *Service {
+	return &Service{repo: repo, clock: clock, twitchUsers: twitchUsers, youTube: youTube, ownership: ownership}
 }
 
 func (s *Service) LiveStreams(ctx context.Context) ([]Stream, error) {
@@ -385,7 +375,7 @@ func (s *Service) Resolve(ctx context.Context, id uuid.UUID, reviewer uuid.UUID,
 	if stream.Status != StatusPending {
 		return ManagedStream{}, ErrNotPending
 	}
-	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason, &reviewer, s.clock.Now())
+	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason, reviewer, s.clock.Now())
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("resolve stream %s: %w", id, err)
 	}
@@ -585,7 +575,7 @@ func (s *Service) VerifyTwitch(ctx context.Context, userID, id uuid.UUID, code s
 	if account.ID != target.ChannelKey {
 		return ManagedStream{}, ErrTwitchMismatch
 	}
-	approved, err := s.repo.SetStatus(ctx, id, StatusApproved, "", nil, s.clock.Now())
+	approved, err := s.repo.ApproveVerified(ctx, id, account.ID, s.clock.Now())
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("approve verified stream %s: %w", id, err)
 	}

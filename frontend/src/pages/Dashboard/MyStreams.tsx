@@ -130,6 +130,7 @@ const verificationMessages: Record<string, string> = {
   mismatch: 'The Twitch account you signed in with does not own that channel. It is still waiting for an officer to review it.',
   'not-pending': 'That channel is no longer waiting for review, so it was not changed.',
   blocked: 'You cannot submit channels, so the channel was not approved.',
+  'channel-blocked': 'That channel cannot be submitted, so it was not approved.',
 }
 
 export function MyStreams({ canSubmit, verification }: { canSubmit: boolean; verification: string | null }) {

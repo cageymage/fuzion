@@ -24,9 +24,18 @@ type FakeTwitch struct {
 	// Status, when non-zero, makes every Helix users request fail with that status.
 	Status int
 
-	mu    sync.Mutex
-	users []twitch.User
-	codes map[string]twitch.User
+	mu             sync.Mutex
+	users          []twitch.User
+	codes          map[string]twitch.User
+	onCodeExchange func()
+}
+
+// OnCodeExchange runs fn while Twitch exchanges a sign-in code, standing in for
+// changes made while the member is away on Twitch.
+func (f *FakeTwitch) OnCodeExchange(fn func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.onCodeExchange = fn
 }
 
 func NewFakeTwitch(t *testing.T) *FakeTwitch {
@@ -111,7 +120,11 @@ func (f *FakeTwitch) token(t *testing.T) http.HandlerFunc {
 		code := r.PostForm.Get("code")
 		f.mu.Lock()
 		_, known := f.codes[code]
+		onCodeExchange := f.onCodeExchange
 		f.mu.Unlock()
+		if onCodeExchange != nil {
+			onCodeExchange()
+		}
 		if !known || r.PostForm.Get("client_id") != TwitchClientID || r.PostForm.Get("client_secret") != TwitchClientSecret || r.PostForm.Get("redirect_uri") != TwitchRedirectURL {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"message": "Invalid authorization code"})
 			return

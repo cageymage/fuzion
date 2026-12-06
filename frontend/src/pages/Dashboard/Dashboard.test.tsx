@@ -948,6 +948,26 @@ describe('Dashboard', () => {
     )
   })
 
+  it('should say I cannot submit channels when the callback redirects with twitch=blocked', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard?twitch=blocked')
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'You cannot submit channels, so the channel was not approved.',
+    )
+  })
+
+  it('should say the channel cannot be submitted when the callback redirects with twitch=channel-blocked', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard?twitch=channel-blocked')
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'That channel cannot be submitted, so it was not approved.',
+    )
+  })
+
   it('should delete the submission when I remove a declined channel', async () => {
     const user = userEvent.setup()
     let removed = false

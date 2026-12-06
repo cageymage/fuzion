@@ -64,6 +64,80 @@ func TestListMyStreams_OffersVerification_WhenTheChannelIsAPendingTwitchChannel(
 	}
 }
 
+func TestListMyStreams_DoesNotOfferVerification_WhenTheChannelIsOnYouTube(t *testing.T) {
+	// given a pending YouTube submission
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	owner := srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	var id string
+	if err := db.Get(&id, `INSERT INTO streams (streamer_name, game_name, channel_url, youtube_channel_id, youtube_handle, status, owner_user_id)
+		VALUES ('Ember', '', 'https://youtube.com/@ember', 'UC1234567890123456789012', '@ember', 'pending', $1) RETURNING id`, owner.ID); err != nil {
+		t.Fatalf("insert stream: %v", err)
+	}
+
+	// when I list my channels
+	resp := srv.Get(t, "/api/me/streams")
+
+	// then I expect it not to be offered for verification
+	resp.RequireStatus(t, 200)
+	var got []verifiableStreamJSON
+	resp.DecodeJSON(t, &got)
+	if diff := cmp.Diff([]verifiableStreamJSON{{ID: id, CanVerify: false}}, got); diff != "" {
+		t.Errorf("unexpected channels (-want +got):\n%s", diff)
+	}
+}
+
+func TestListMyStreams_DoesNotOfferVerification_WhenTheChannelIsAlreadyApproved(t *testing.T) {
+	// given a Twitch submission an officer already approved
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	id := submitEmberfist(t, srv)
+	db.MustExec(`UPDATE streams SET status = 'approved'`)
+
+	// when I list my channels
+	resp := srv.Get(t, "/api/me/streams")
+
+	// then I expect it not to be offered for verification
+	resp.RequireStatus(t, 200)
+	var got []verifiableStreamJSON
+	resp.DecodeJSON(t, &got)
+	if diff := cmp.Diff([]verifiableStreamJSON{{ID: id, CanVerify: false}}, got); diff != "" {
+		t.Errorf("unexpected channels (-want +got):\n%s", diff)
+	}
+}
+
+func TestListMyStreams_DoesNotOfferVerification_WhenVerificationIsNotConfigured(t *testing.T) {
+	// given a pending Twitch submission on a deploy without TWITCH_REDIRECT_URL
+	srv := testutil.NewServer(t, testutil.DB(t), testutil.WithoutTwitchVerification())
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	id := submitEmberfist(t, srv)
+
+	// when I list my channels
+	resp := srv.Get(t, "/api/me/streams")
+
+	// then I expect it not to be offered for verification
+	resp.RequireStatus(t, 200)
+	var got []verifiableStreamJSON
+	resp.DecodeJSON(t, &got)
+	if diff := cmp.Diff([]verifiableStreamJSON{{ID: id, CanVerify: false}}, got); diff != "" {
+		t.Errorf("unexpected channels (-want +got):\n%s", diff)
+	}
+}
+
+func TestVerifyTwitch_ReturnsNotFound_WhenVerificationIsNotConfigured(t *testing.T) {
+	// given a pending Twitch submission on a deploy without TWITCH_REDIRECT_URL
+	srv := testutil.NewServer(t, testutil.DB(t), testutil.WithoutTwitchVerification())
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	id := submitEmberfist(t, srv)
+
+	// when I start verifying it
+	resp := srv.Get(t, "/api/me/streams/"+id+"/twitch-verify")
+
+	// then I expect a 404
+	resp.RequireStatus(t, 404)
+}
+
 func TestVerifyTwitch_RedirectsToTwitchWithoutScopes_WhenMemberStartsVerification(t *testing.T) {
 	// given a pending Twitch submission
 	srv := testutil.NewServer(t, testutil.DB(t))
@@ -146,6 +220,51 @@ func TestVerifyTwitchCallback_ApprovesTheChannel_WhenTheSignedInAccountOwnsIt(t 
 	}
 }
 
+func TestVerifyTwitchCallback_RecordsTheTimeWithNoOfficer_WhenItApprovesTheChannel(t *testing.T) {
+	// given a pending submission and a Twitch sign-in as the same account
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	id := submitEmberfist(t, srv)
+	state := startVerification(t, srv, id)
+	srv.Twitch.GrantCode("code-1", twitch.User{ID: "1001", Login: "emberfist"})
+
+	// when Twitch sends me back with a code
+	resp := srv.Get(t, "/api/me/streams/twitch-callback?code=code-1&state="+url.QueryEscape(state))
+
+	// then I expect the approval stamped with the current time and no reviewer
+	resp.RequireStatus(t, 302)
+	want := reviewStamp{ReviewedBy: nil, ReviewedAt: &testutil.FixedNow}
+	if diff := cmp.Diff(want, storedReviewStamp(t, db, id)); diff != "" {
+		t.Errorf("unexpected review stamp (-want +got):\n%s", diff)
+	}
+}
+
+func TestVerifyTwitchCallback_LeavesTheChannelPending_WhenAnOfficerChangesTheChannelDuringSignIn(t *testing.T) {
+	// given a pending submission an officer points at another Twitch channel while I am signing in
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	id := submitEmberfist(t, srv)
+	state := startVerification(t, srv, id)
+	srv.Twitch.GrantCode("code-1", twitch.User{ID: "1001", Login: "emberfist"})
+	srv.Twitch.OnCodeExchange(func() {
+		db.MustExec(`UPDATE streams SET twitch_user_id = '2002', twitch_login = 'someoneelse'`)
+	})
+
+	// when Twitch sends me back with the account the channel was submitted with
+	resp := srv.Get(t, "/api/me/streams/twitch-callback?code=code-1&state="+url.QueryEscape(state))
+
+	// then I expect a mismatch message and the channel still pending
+	resp.RequireStatus(t, 302)
+	if got := resp.Header.Get("Location"); got != "/dashboard?twitch=mismatch" {
+		t.Errorf("unexpected redirect %q", got)
+	}
+	if diff := cmp.Diff([]string{"pending"}, storedStatuses(t, db)); diff != "" {
+		t.Errorf("unexpected statuses (-want +got):\n%s", diff)
+	}
+}
+
 func TestVerifyTwitchCallback_LeavesTheChannelPending_WhenTheSignedInAccountIsAnotherChannel(t *testing.T) {
 	// given a pending submission and a Twitch sign-in as a different account
 	db := testutil.DB(t)
@@ -208,15 +327,14 @@ func TestVerifyTwitchCallback_ReturnsBadRequest_WhenTheStateDiffersFromTheCookie
 	}
 }
 
-func TestVerifyTwitchCallback_LeavesTheChannelDeclined_WhenAnOfficerBlockedItMeanwhile(t *testing.T) {
-	// given a submission an officer declined by blocking its channel while I was on Twitch
+func TestVerifyTwitchCallback_LeavesTheChannelDeclined_WhenAnOfficerDeclinedItDuringSignIn(t *testing.T) {
+	// given a submission an officer declined while I was on Twitch
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
-	member := srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
 	id := submitEmberfist(t, srv)
 	state := startVerification(t, srv, id)
 	srv.Twitch.GrantCode("code-1", twitch.User{ID: "1001", Login: "emberfist"})
-	db.MustExec(`INSERT INTO stream_blocks (user_id) VALUES ($1)`, member.ID)
 	db.MustExec(`UPDATE streams SET status = 'declined'`)
 
 	// when Twitch sends me back with the matching account
@@ -248,6 +366,29 @@ func TestVerifyTwitchCallback_LeavesTheChannelPending_WhenTheMemberIsBlockedButS
 	// then I expect a blocked message and the channel still pending
 	resp.RequireStatus(t, 302)
 	if got := resp.Header.Get("Location"); got != "/dashboard?twitch=blocked" {
+		t.Errorf("unexpected redirect %q", got)
+	}
+	if diff := cmp.Diff([]string{"pending"}, storedStatuses(t, db)); diff != "" {
+		t.Errorf("unexpected statuses (-want +got):\n%s", diff)
+	}
+}
+
+func TestVerifyTwitchCallback_LeavesTheChannelPending_WhenTheChannelIsBlocked(t *testing.T) {
+	// given a pending submission whose channel is blocked, though I am not
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	id := submitEmberfist(t, srv)
+	state := startVerification(t, srv, id)
+	srv.Twitch.GrantCode("code-1", twitch.User{ID: "1001", Login: "emberfist"})
+	db.MustExec(`INSERT INTO stream_blocks (platform, channel_key) VALUES ('twitch', '1001')`)
+
+	// when Twitch sends me back with the matching account
+	resp := srv.Get(t, "/api/me/streams/twitch-callback?code=code-1&state="+url.QueryEscape(state))
+
+	// then I expect a channel-blocked message and the channel still pending
+	resp.RequireStatus(t, 302)
+	if got := resp.Header.Get("Location"); got != "/dashboard?twitch=channel-blocked" {
 		t.Errorf("unexpected redirect %q", got)
 	}
 	if diff := cmp.Diff([]string{"pending"}, storedStatuses(t, db)); diff != "" {

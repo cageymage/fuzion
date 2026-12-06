@@ -367,7 +367,7 @@ func (h *Handler) twitchVerificationCallback(w http.ResponseWriter, r *http.Requ
 		{ErrTwitchMismatch, "mismatch"},
 		{ErrNotPending, "not-pending"},
 		{ErrSubmitterBlocked, "blocked"},
-		{ErrChannelBlocked, "blocked"},
+		{ErrChannelBlocked, "channel-blocked"},
 	}
 	for _, o := range outcomes {
 		if (o.sentinel == nil && err == nil) || (o.sentinel != nil && errors.Is(err, o.sentinel)) {
