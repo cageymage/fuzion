@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -282,12 +283,13 @@ func (r *Repo) Rename(ctx context.Context, id uuid.UUID, name string) (ManagedSt
 
 // Replace points the row at a different channel on the same platform and clears the
 // live state the old channel had, so the next sync starts from a clean slate. A
-// non-nil status also sets the status and clears the decline reason.
+// non-nil status also sets the status and clears the decline reason and review stamp.
 func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails, status *string) (ManagedStream, error) {
 	const query = `
 		UPDATE streams
 		SET streamer_name = $2, channel_url = $3, twitch_login = $4, twitch_user_id = $5, youtube_channel_id = $6, profile_image_url = $7, youtube_handle = $8,
 			status = COALESCE($9, status), decline_reason = CASE WHEN $9::text IS NULL THEN decline_reason ELSE '' END,
+			reviewed_by = CASE WHEN $9::text IS NULL THEN reviewed_by END, reviewed_at = CASE WHEN $9::text IS NULL THEN reviewed_at END,
 			is_live = false, is_live_other_game = false, viewer_count = 0, stream_title = '', game_name = '', thumbnail_url = NULL
 		WHERE id = $1`
 
@@ -302,8 +304,12 @@ func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails, stat
 	return r.Get(ctx, id)
 }
 
-func (r *Repo) SetStatus(ctx context.Context, id uuid.UUID, status, declineReason string) (ManagedStream, error) {
-	res, err := r.db.ExecContext(ctx, `UPDATE streams SET status = $2, decline_reason = $3 WHERE id = $1 AND status = 'pending'`, id, status, declineReason)
+func (r *Repo) SetStatus(ctx context.Context, id uuid.UUID, status, declineReason string, reviewer uuid.UUID, reviewedAt time.Time) (ManagedStream, error) {
+	const query = `
+		UPDATE streams SET status = $2, decline_reason = $3, reviewed_by = $4, reviewed_at = $5
+		WHERE id = $1 AND status = 'pending'`
+
+	res, err := r.db.ExecContext(ctx, query, id, status, declineReason, reviewer, reviewedAt)
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("set stream status: %w", err)
 	}
@@ -323,6 +329,20 @@ func (r *Repo) Delete(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("delete stream: %w", err)
 	}
 	return requireAffected(res)
+}
+
+// DeleteUnapprovedOwnedBy checks owner and status in the same statement as the delete,
+// so an approval that lands at the same moment cannot be undone by a withdrawal.
+func (r *Repo) DeleteUnapprovedOwnedBy(ctx context.Context, id, ownerID uuid.UUID) (bool, error) {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM streams WHERE id = $1 AND owner_user_id = $2 AND status <> 'approved'`, id, ownerID)
+	if err != nil {
+		return false, fmt.Errorf("delete own stream: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count affected rows: %w", err)
+	}
+	return n > 0, nil
 }
 
 func channelColumns(d ChannelDetails) (twitchLogin, youTubeID *string) {
