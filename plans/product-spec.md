@@ -48,13 +48,23 @@ Guild name used throughout this spec: **Fuzion**, realm `Emberreach`, region `us
 | **Applications**           | Recruiting form (class/role/playstyle/availability), with a required charter-agreement checkbox linking to the Charter page; submission posts a notification to a Discord recruiting channel; officer review queue                                                     | Public form / Officer review                       |
 | **Professions & Crafting** | Searchable directory: who crafts what, at what skill level and specialization (searchable and filterable) — officer-entered at launch; synced from the Blizzard Profile API with the app token (§5) only if Forever's API exposes professions (#101) | Public                                             |
 | **PvP**                    | Rated BG ratings pulled from the Blizzard API, guild leaderboard. Optional: may not be included, depending on guild interest                                                           | Public                                             |
-| **Streams**                | Grid of member Twitch/YouTube channels; featured "who's live" widget                                                                                                                   | Public                                             |
-| **Member Dashboard**       | Manage linked characters/alts, notification prefs, stream channel                                                                                                                      | Members                                            |
-| **Officer Console**        | Manual roster & profession edits, application review, event management, news editor, sync health — admins additionally get a members/permissions panel (officer and admin grants) | Officers (admin panel: Admins only)                |
+| **Streams**                | Grid of approved member Twitch/YouTube channels; featured "who's live" widget                                                                                                          | Public                                             |
+| **Member Dashboard**       | Manage linked characters/alts, notification prefs, submit a stream channel (one per platform) and see its pending/approved/declined status, with the decline reason                    | Members                                            |
+| **Officer Console**        | Manual roster & profession edits, application review, stream management (add/edit/remove channels, approval queue, channel and user blocks), event management, news editor, sync health — admins additionally get a members/permissions panel (officer and admin grants) | Officers (admin panel: Admins only)                |
 
 > **Home hero widget:** a raid isn't always imminent and no one's always live, so the Home page's top hero slot is a candidate for a rotating widget that cycles between Next Raid countdown, Raid Progress (current tier boss-kill order), and a Recruitment call-to-action, rather than hard-coding the countdown as the permanent hero. The live-stream widget correspondingly moves to a secondary spot (sidebar card or floating corner widget) and only renders when someone's actually streaming. Not yet a final decision.
 
 > **Applications → Discord notification:** submitting the recruiting form writes an `Application` row (status `pending`) and separately fires an outbound webhook posting a summary (class/role/availability) to a specific Discord recruiting channel — the same one-way outbound-webhook shape as the News cross-post (§4), not a hosted bot, so it needs no OAuth and carries only RARE risk (§7). A failed Discord post shouldn't fail the submission — the application is still saved; the notification is a best-effort mirror of it. The **officer review queue**, however, needs officer auth to gate it: that's satisfiable by Discord login alone once an admin grants `is_officer` manually (§3), with no dependency on the Blizzard roster sync (LEGENDARY risk).
+
+> **Streams: how channels are added (#185):** members submit, officers approve. A logged-in Discord user who is in the guild server (the `DISCORD_GUILD_ID` check from #161) submits a Twitch login or YouTube channel ID. The row is created `pending` and only `approved` rows appear on the Streams page, the home Live Now widget and the suggested-video fallback. Officer approval is the ownership check, so Twitch OAuth is not needed at the start. Officers can also add, edit and remove channels directly (those rows are `approved` at once). Rules:
+>
+> - A member has at most one channel per platform (one Twitch, one YouTube).
+> - On approval the backend resolves and stores the Twitch user ID, and the Twitch sync keys on it instead of `twitch_login`, so a login rename does not orphan the row.
+> - Existing rows have no owner and stay officer-managed; there is no backfill.
+> - A declined submission carries an optional officer-written reason that the member sees on their dashboard.
+> - Blocking is reversible and comes in two forms: by channel (platform plus channel ID, so it cannot be resubmitted) and by user (cannot submit at all).
+> - Build order: (1) officer admin page for add/edit/remove, replacing the manual `INSERT`; (2) member submission and approval queue, following the application (#81) and character claim (#106) patterns; (3) channel and user blocking; (4) optional later: Twitch OAuth to prove ownership and auto-approve. YouTube ownership is much harder to verify, so approval stays the fallback.
+> - Member submission is new user-submitted content tied to a Discord account, so `frontend/src/pages/Legal/Legal.tsx` and its test must be updated in the first PR that lets members submit.
 
 ## 3. Accounts & identity
 
@@ -190,7 +200,8 @@ Core entities, kept deliberately simple for v1 and built fresh in this project's
 - **Image** — id, content_type, width, height, full_bytes, thumb_bytes, created_at — WebP variants stored in Postgres and served by the backend; referenced from Post bodies by `/api/images/{id}` (issue #7)
 - **Topic** — id, name — many-to-many with Post; doubles as the News category system
 - **Profession** — id, character_id, profession, skill_level, specialization, specialization_source
-- **StreamChannel** — id, user_id, platform, channel_id, is_manual_live
+- **StreamChannel** - id, user_id (nullable, null = officer-managed), platform, channel_id (Twitch login or YouTube channel ID), twitch_user_id, status (`pending`, `approved`, `declined`), decline_reason, is_manual_live; unique on (user_id, platform) when user_id is set (#185). The current `streams` table is the approved subset of this model.
+- **StreamBlock** - id, platform + channel_id (channel block) or user_id (user block), reason, created_at; removing the row lifts the block (#185)
 - **SyncLog** — id, source, status, ran_at — tracks each API sync's health
 
 ## 9. Open questions
