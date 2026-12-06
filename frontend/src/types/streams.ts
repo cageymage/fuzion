@@ -45,3 +45,21 @@ export interface StreamChannelInput {
 }
 
 export type StreamDecision = 'approved' | 'declined'
+
+export type StreamBlockScope = 'user' | 'channel'
+
+export interface StreamBlock {
+  id: string
+  kind: StreamBlockScope
+  userName: string | null
+  platform: StreamPlatform | null
+  channel: string | null
+  reason: string
+  createdAt: string
+}
+
+export interface StreamBlockInput {
+  platform: StreamPlatform
+  channel: string
+  reason: string
+}

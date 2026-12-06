@@ -187,7 +187,11 @@ func (r *Repo) ListAll(ctx context.Context) ([]Stream, error) {
 
 const uniqueViolationCode = "23505"
 
-const ownerPlatformIndex = "streams_owner_platform_key"
+const (
+	ownerPlatformIndex  = "streams_owner_platform_key"
+	blockedUserIndex    = "stream_blocks_user_key"
+	blockedChannelIndex = "stream_blocks_channel_key"
+)
 
 type ManagedStream struct {
 	ID            uuid.UUID  `db:"id"             json:"id"`
@@ -259,15 +263,22 @@ func (r *Repo) Get(ctx context.Context, id uuid.UUID) (ManagedStream, error) {
 
 // Insert adds a channel with the given status; ownerID is nil for channels officers enter.
 func (r *Repo) Insert(ctx context.Context, id uuid.UUID, d ChannelDetails, ownerID *uuid.UUID, status string) (ManagedStream, error) {
+	if err := insertStream(ctx, r.db, id, d, ownerID, status); err != nil {
+		return ManagedStream{}, err
+	}
+	return r.Get(ctx, id)
+}
+
+func insertStream(ctx context.Context, q sqlx.ExecerContext, id uuid.UUID, d ChannelDetails, ownerID *uuid.UUID, status string) error {
 	const query = `
 		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id, youtube_channel_id, profile_image_url, youtube_handle, owner_user_id, status)
 		VALUES ($1, $2, '', $3, $4, $5, $6, $7, $8, $9, $10)`
 
 	twitchLogin, youTubeID := channelColumns(d)
-	if _, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle, ownerID, status); err != nil {
-		return ManagedStream{}, mapUniqueViolation(fmt.Errorf("insert stream: %w", err))
+	if _, err := q.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle, ownerID, status); err != nil {
+		return mapUniqueViolation(fmt.Errorf("insert stream: %w", err))
 	}
-	return r.Get(ctx, id)
+	return nil
 }
 
 func (r *Repo) Rename(ctx context.Context, id uuid.UUID, name string) (ManagedStream, error) {
@@ -285,6 +296,13 @@ func (r *Repo) Rename(ctx context.Context, id uuid.UUID, name string) (ManagedSt
 // live state the old channel had, so the next sync starts from a clean slate. A
 // non-nil status also sets the status and clears the decline reason and review stamp.
 func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails, status *string) (ManagedStream, error) {
+	if err := replaceStream(ctx, r.db, id, d, status); err != nil {
+		return ManagedStream{}, err
+	}
+	return r.Get(ctx, id)
+}
+
+func replaceStream(ctx context.Context, q sqlx.ExecerContext, id uuid.UUID, d ChannelDetails, status *string) error {
 	const query = `
 		UPDATE streams
 		SET streamer_name = $2, channel_url = $3, twitch_login = $4, twitch_user_id = $5, youtube_channel_id = $6, profile_image_url = $7, youtube_handle = $8,
@@ -294,11 +312,43 @@ func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails, stat
 		WHERE id = $1`
 
 	twitchLogin, youTubeID := channelColumns(d)
-	res, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle, status)
+	res, err := q.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle, status)
 	if err != nil {
-		return ManagedStream{}, mapUniqueViolation(fmt.Errorf("replace stream channel: %w", err))
+		return mapUniqueViolation(fmt.Errorf("replace stream channel: %w", err))
 	}
-	if err := requireAffected(res); err != nil {
+	return requireAffected(res)
+}
+
+// SaveSubmission files a member's channel as pending, reusing their declined row when
+// replaceID is set. The block checks run under the same lock as AddBlock, so a block
+// added at the same moment either sees this row and declines it, or stops it here.
+func (r *Repo) SaveSubmission(ctx context.Context, replaceID *uuid.UUID, d ChannelDetails, ownerID uuid.UUID, channelKey string) (ManagedStream, error) {
+	id := uuid.New()
+	if replaceID != nil {
+		id = *replaceID
+	}
+	err := r.withBlockLock(ctx, func(tx *sqlx.Tx) error {
+		userBlocked, err := isUserBlocked(ctx, tx, ownerID)
+		if err != nil {
+			return err
+		}
+		if userBlocked {
+			return ErrSubmitterBlocked
+		}
+		channelBlocked, err := isChannelBlocked(ctx, tx, d.Platform, channelKey)
+		if err != nil {
+			return err
+		}
+		if channelBlocked {
+			return ErrChannelBlocked
+		}
+		if replaceID != nil {
+			pending := StatusPending
+			return replaceStream(ctx, tx, id, d, &pending)
+		}
+		return insertStream(ctx, tx, id, d, &ownerID, StatusPending)
+	})
+	if err != nil {
 		return ManagedStream{}, err
 	}
 	return r.Get(ctx, id)
@@ -366,8 +416,11 @@ func requireAffected(res sql.Result) error {
 func mapUniqueViolation(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode {
-		if pgErr.ConstraintName == ownerPlatformIndex {
+		switch pgErr.ConstraintName {
+		case ownerPlatformIndex:
 			return fmt.Errorf("%w: %w", ErrAlreadySubmitted, err)
+		case blockedUserIndex, blockedChannelIndex:
+			return fmt.Errorf("%w: %w", ErrAlreadyBlocked, err)
 		}
 		return fmt.Errorf("%w: %w", ErrChannelExists, err)
 	}
@@ -395,4 +448,168 @@ func (r *Repo) UpdateTwitchIdentity(ctx context.Context, id uuid.UUID, userID, l
 		return fmt.Errorf("update twitch identity: %w", err)
 	}
 	return nil
+}
+
+type Block struct {
+	ID        uuid.UUID `db:"id"            json:"id"`
+	Kind      string    `db:"kind"          json:"kind"`
+	UserName  *string   `db:"user_name"     json:"userName"`
+	Platform  *string   `db:"platform"      json:"platform"`
+	Channel   *string   `db:"channel_label" json:"channel"`
+	Reason    string    `db:"reason"        json:"reason"`
+	CreatedAt time.Time `db:"created_at"    json:"createdAt"`
+}
+
+// NewBlock is a block on one member (UserID) or on one channel (Platform and ChannelKey,
+// which is the Twitch user ID or the YouTube channel ID).
+type NewBlock struct {
+	ID           uuid.UUID
+	UserID       *uuid.UUID
+	Platform     *string
+	ChannelKey   *string
+	ChannelLabel string
+	Reason       string
+	CreatedBy    uuid.UUID
+	CreatedAt    time.Time
+}
+
+// BlockTarget is what blocking a listed channel would block.
+type BlockTarget struct {
+	Platform     string     `db:"platform"`
+	ChannelKey   string     `db:"channel_key"`
+	ChannelLabel string     `db:"channel_label"`
+	OwnerID      *uuid.UUID `db:"owner_user_id"`
+}
+
+const selectBlocks = `
+	SELECT b.id, b.platform, NULLIF(b.channel_label, '') AS channel_label, b.reason, b.created_at, u.username AS user_name,
+		CASE WHEN b.user_id IS NOT NULL THEN 'user' ELSE 'channel' END AS kind
+	FROM stream_blocks b
+	LEFT JOIN users u ON u.id = b.user_id`
+
+func (r *Repo) ListBlocks(ctx context.Context) ([]Block, error) {
+	blocks := []Block{}
+	if err := r.db.SelectContext(ctx, &blocks, selectBlocks+` ORDER BY b.created_at DESC, b.id`); err != nil {
+		return nil, fmt.Errorf("select stream blocks: %w", err)
+	}
+	return blocks, nil
+}
+
+func (r *Repo) getBlock(ctx context.Context, id uuid.UUID) (Block, error) {
+	var block Block
+	if err := r.db.GetContext(ctx, &block, selectBlocks+` WHERE b.id = $1`, id); err != nil {
+		return Block{}, fmt.Errorf("select stream block: %w", err)
+	}
+	return block, nil
+}
+
+// withBlockLock runs fn in a transaction holding one advisory lock shared by adding a
+// block and saving a submission, so neither can slip between the other's check and write.
+// Both are rare, so serializing them costs nothing.
+func (r *Repo) withBlockLock(ctx context.Context, fn func(tx *sqlx.Tx) error) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin stream block transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }() // no-op once committed
+
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('stream-blocks'))`); err != nil {
+		return fmt.Errorf("lock stream blocks: %w", err)
+	}
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit stream block transaction: %w", err)
+	}
+	return nil
+}
+
+// AddBlock stores the block and declines the pending submissions it covers, stamped
+// with the blocking officer and time, so a block never exists beside a submission it
+// should have stopped.
+func (r *Repo) AddBlock(ctx context.Context, b NewBlock) (Block, error) {
+	err := r.withBlockLock(ctx, func(tx *sqlx.Tx) error {
+		const insert = `
+			INSERT INTO stream_blocks (id, user_id, platform, channel_key, channel_label, reason, created_by, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+		if _, err := tx.ExecContext(ctx, insert, b.ID, b.UserID, b.Platform, b.ChannelKey, b.ChannelLabel, b.Reason, b.CreatedBy, b.CreatedAt); err != nil {
+			return mapUniqueViolation(fmt.Errorf("insert stream block: %w", err))
+		}
+
+		const declinePending = `
+			UPDATE streams SET status = 'declined', decline_reason = '', reviewed_by = $2, reviewed_at = $3
+			WHERE status = 'pending' AND `
+		var err error
+		switch {
+		case b.UserID != nil:
+			_, err = tx.ExecContext(ctx, declinePending+`owner_user_id = $1`, *b.UserID, b.CreatedBy, b.CreatedAt)
+		case *b.Platform == PlatformYouTube:
+			_, err = tx.ExecContext(ctx, declinePending+`youtube_channel_id = $1`, *b.ChannelKey, b.CreatedBy, b.CreatedAt)
+		default:
+			_, err = tx.ExecContext(ctx, declinePending+`twitch_user_id = $1`, *b.ChannelKey, b.CreatedBy, b.CreatedAt)
+		}
+		if err != nil {
+			return fmt.Errorf("decline blocked submissions: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return Block{}, err
+	}
+	return r.getBlock(ctx, b.ID)
+}
+
+func (r *Repo) DeleteBlock(ctx context.Context, id uuid.UUID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM stream_blocks WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete stream block: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count affected rows: %w", err)
+	}
+	if n == 0 {
+		return ErrBlockNotFound
+	}
+	return nil
+}
+
+func (r *Repo) IsUserBlocked(ctx context.Context, userID uuid.UUID) (bool, error) {
+	return isUserBlocked(ctx, r.db, userID)
+}
+
+func isUserBlocked(ctx context.Context, q sqlx.QueryerContext, userID uuid.UUID) (bool, error) {
+	var blocked bool
+	if err := sqlx.GetContext(ctx, q, &blocked, `SELECT EXISTS (SELECT 1 FROM stream_blocks WHERE user_id = $1)`, userID); err != nil {
+		return false, fmt.Errorf("check user block: %w", err)
+	}
+	return blocked, nil
+}
+
+func isChannelBlocked(ctx context.Context, q sqlx.QueryerContext, platform, channelKey string) (bool, error) {
+	var blocked bool
+	if err := sqlx.GetContext(ctx, q, &blocked, `SELECT EXISTS (SELECT 1 FROM stream_blocks WHERE platform = $1 AND channel_key = $2)`, platform, channelKey); err != nil {
+		return false, fmt.Errorf("check channel block: %w", err)
+	}
+	return blocked, nil
+}
+
+func (r *Repo) BlockTargetOf(ctx context.Context, id uuid.UUID) (BlockTarget, error) {
+	const query = `
+		SELECT owner_user_id,
+			CASE WHEN youtube_channel_id IS NOT NULL THEN 'youtube' ELSE 'twitch' END AS platform,
+			COALESCE(youtube_channel_id, twitch_user_id, '') AS channel_key,
+			COALESCE(youtube_handle, youtube_channel_id, twitch_login, '') AS channel_label
+		FROM streams WHERE id = $1`
+
+	var target BlockTarget
+	err := r.db.GetContext(ctx, &target, query, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return BlockTarget{}, ErrNotFound
+	}
+	if err != nil {
+		return BlockTarget{}, fmt.Errorf("select block target: %w", err)
+	}
+	return target, nil
 }

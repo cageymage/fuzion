@@ -1,14 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import {
+  blockFromStream,
+  blockStreamChannel,
   createStream,
   deleteStream,
   fetchManagedStreams,
+  fetchStreamBlocks,
   managedStreamsQueryKey,
   resolveStream,
+  streamBlocksQueryKey,
+  unblockStream,
   updateStream,
 } from '../../api/streams'
-import type { StreamChannelInput, StreamDecision } from '../../types/streams'
+import type { StreamBlockInput, StreamBlockScope, StreamChannelInput, StreamDecision } from '../../types/streams'
 
 function isAccessDenied(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
@@ -54,4 +59,27 @@ export function useResolveStream() {
       resolveStream(id, status, reason),
     onSuccess: refresh,
   })
+}
+
+export function useStreamBlocks() {
+  return useQuery({ queryKey: [...streamBlocksQueryKey], queryFn: fetchStreamBlocks })
+}
+
+export function useBlockChannel() {
+  const refresh = useRefreshStreams()
+  return useMutation({ mutationFn: (input: StreamBlockInput) => blockStreamChannel(input), onSuccess: refresh })
+}
+
+export function useBlockFromStream() {
+  const refresh = useRefreshStreams()
+  return useMutation({
+    mutationFn: ({ id, scope, reason }: { id: string; scope: StreamBlockScope; reason: string }) =>
+      blockFromStream(id, scope, reason),
+    onSuccess: refresh,
+  })
+}
+
+export function useUnblock() {
+  const refresh = useRefreshStreams()
+  return useMutation({ mutationFn: (id: string) => unblockStream(id), onSuccess: refresh })
 }

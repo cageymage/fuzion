@@ -218,7 +218,7 @@ describe('Legal', () => {
     renderWithProviders(<Legal />)
 
     expect(screen.getByRole('region', { name: 'Privacy policy' })).toHaveTextContent(
-      "Stream channels: if you submit your Twitch or YouTube channel, the channel, the display name you enter, your Discord account as the submitter, and an officer's decision with its optional reason. We check the channel with Twitch or YouTube when you submit it and keep its Twitch user ID or YouTube handle and avatar. Officers can see every submission. Once approved, the display name, avatar and channel link are shown publicly on the Streams page and the home page. You can withdraw a pending or declined submission yourself, and ask an officer to remove an approved one.",
+      "Stream channels: if you submit your Twitch or YouTube channel, the channel, the display name you enter, your Discord account as the submitter, and an officer's decision with its optional reason. We check the channel with Twitch or YouTube when you submit it and keep its Twitch user ID or YouTube handle and avatar. Officers can see every submission. Once approved, the display name, avatar and channel link are shown publicly on the Streams page and the home page. You can withdraw a pending or declined submission yourself, and ask an officer to remove an approved one. Officers can also block a member or a channel from submitting, and we keep that block with the officer's optional reason until an officer lifts it.",
     )
   })
 })
