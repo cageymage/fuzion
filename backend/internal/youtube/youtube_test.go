@@ -294,3 +294,91 @@ func TestLiveStreams_SkipsChannel_WhenItHasNoUploadsPlaylist(t *testing.T) {
 		t.Errorf("expected only UCemberfist live, got %+v", live)
 	}
 }
+
+func TestChannelByHandle_ReturnsIdAndAvatar_WhenYouTubeKnowsTheHandle(t *testing.T) {
+	// given a channel with the handle @Emberfist
+	fake := testutil.NewFakeYouTube(t)
+	fake.AddChannel(testutil.YouTubeChannel{ID: "UCemberfist", Handle: "@Emberfist", AvatarURL: "https://yt3.example/emberfist.jpg"})
+
+	// when I look the handle up in a different case
+	channel, found, err := newClient(fake, testutil.YouTubeAPIKey).ChannelByHandle(context.Background(), "@emberfist")
+
+	// then I expect the channel ID, its handle and the avatar
+	if err != nil {
+		t.Fatalf("ChannelByHandle: %v", err)
+	}
+	if !found {
+		t.Fatalf("expected the handle to be found")
+	}
+	want := youtube.Channel{ID: "UCemberfist", Handle: "@Emberfist", AvatarURL: "https://yt3.example/emberfist.jpg"}
+	if diff := cmp.Diff(want, channel); diff != "" {
+		t.Errorf("unexpected channel (-want +got):\n%s", diff)
+	}
+}
+
+func TestChannelByHandle_ReportsNotFound_WhenYouTubeDoesNotKnowTheHandle(t *testing.T) {
+	// given a YouTube with no channels
+	fake := testutil.NewFakeYouTube(t)
+
+	// when I look a handle up
+	_, found, err := newClient(fake, testutil.YouTubeAPIKey).ChannelByHandle(context.Background(), "@nobody")
+
+	// then I expect no error and found to be false
+	if err != nil {
+		t.Fatalf("ChannelByHandle: %v", err)
+	}
+	if found {
+		t.Errorf("expected the handle not to be found")
+	}
+}
+
+func TestChannelByHandle_ReturnsError_WhenYouTubeRespondsWithServerError(t *testing.T) {
+	// given a failing YouTube
+	fake := testutil.NewFakeYouTube(t)
+	fake.Status = 500
+
+	// when I look a handle up
+	_, _, err := newClient(fake, testutil.YouTubeAPIKey).ChannelByHandle(context.Background(), "@emberfist")
+
+	// then I expect an error
+	if err == nil {
+		t.Fatalf("expected an error when YouTube answers 500")
+	}
+}
+
+func TestChannelByID_ReturnsHandleAndAvatar_WhenYouTubeKnowsTheChannel(t *testing.T) {
+	// given a channel with the handle @Emberfist
+	fake := testutil.NewFakeYouTube(t)
+	fake.AddChannel(testutil.YouTubeChannel{ID: "UCemberfist", Handle: "@Emberfist", AvatarURL: "https://yt3.example/emberfist.jpg"})
+
+	// when I look the channel up by ID
+	channel, found, err := newClient(fake, testutil.YouTubeAPIKey).ChannelByID(context.Background(), "UCemberfist")
+
+	// then I expect the ID, handle and avatar
+	if err != nil {
+		t.Fatalf("ChannelByID: %v", err)
+	}
+	if !found {
+		t.Fatalf("expected the channel to be found")
+	}
+	want := youtube.Channel{ID: "UCemberfist", Handle: "@Emberfist", AvatarURL: "https://yt3.example/emberfist.jpg"}
+	if diff := cmp.Diff(want, channel); diff != "" {
+		t.Errorf("unexpected channel (-want +got):\n%s", diff)
+	}
+}
+
+func TestChannelByID_ReportsNotFound_WhenYouTubeDoesNotKnowTheChannel(t *testing.T) {
+	// given a YouTube with no channels
+	fake := testutil.NewFakeYouTube(t)
+
+	// when I look an ID up
+	_, found, err := newClient(fake, testutil.YouTubeAPIKey).ChannelByID(context.Background(), "UCnobody")
+
+	// then I expect no error and found to be false
+	if err != nil {
+		t.Fatalf("ChannelByID: %v", err)
+	}
+	if found {
+		t.Errorf("expected the channel not to be found")
+	}
+}

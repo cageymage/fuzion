@@ -36,6 +36,7 @@ import (
 	"github.com/cageymage/fuzion/backend/internal/submissions"
 	"github.com/cageymage/fuzion/backend/internal/surveys"
 	"github.com/cageymage/fuzion/backend/internal/turnstile"
+	"github.com/cageymage/fuzion/backend/internal/twitch"
 	"github.com/cageymage/fuzion/backend/internal/youtube"
 )
 
@@ -60,6 +61,7 @@ type Server struct {
 	RankRequests *FakeWebhook
 	YouTube       *FakeYouTube
 	Turnstile     *FakeTurnstile
+	Twitch        *FakeTwitch
 	// Shell is the static site's index.html that per-post news pages wrap tags around.
 	Shell *FakeShell
 
@@ -71,6 +73,7 @@ type ServerOption func(*serverOptions)
 
 type serverOptions struct {
 	youTubePlaylistID    string
+	twitchCredentials    bool
 	recruitingWebhook    bool
 	announcementsWebhook bool
 	rankRequestsWebhook  bool
@@ -144,10 +147,16 @@ func WithoutYouTubePlaylist() ServerOption {
 	return func(o *serverOptions) { o.youTubePlaylistID = "" }
 }
 
+// WithoutTwitchCredentials builds the server the way a deploy without
+// TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET runs: Twitch channels cannot be saved.
+func WithoutTwitchCredentials() ServerOption {
+	return func(o *serverOptions) { o.twitchCredentials = false }
+}
+
 func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	t.Helper()
 
-	options := serverOptions{youTubePlaylistID: YouTubePlaylistID, recruitingWebhook: true, announcementsWebhook: true, rankRequestsWebhook: true, turnstile: true, raidHelperWebhookKey: RaidHelperWebhookKey, discordGuildID: DiscordGuildID, submissionStorage: SubmissionStorageLimit, submissionSlots: submissions.DefaultUploadSlots}
+	options := serverOptions{youTubePlaylistID: YouTubePlaylistID, twitchCredentials: true, recruitingWebhook: true, announcementsWebhook: true, rankRequestsWebhook: true, turnstile: true, raidHelperWebhookKey: RaidHelperWebhookKey, discordGuildID: DiscordGuildID, submissionStorage: SubmissionStorageLimit, submissionSlots: submissions.DefaultUploadSlots}
 	for _, opt := range opts {
 		opt(&options)
 	}
@@ -174,6 +183,12 @@ func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	var verifier applications.Verifier
 	if options.turnstile {
 		verifier = turnstile.NewClient(turnstile.Config{SecretKey: TurnstileSecretKey, BaseURL: fakeTurnstile.URL}, fakeTurnstile.Client())
+	}
+
+	fakeTwitch := NewFakeTwitch(t)
+	var twitchUsers streams.TwitchUsers
+	if options.twitchCredentials {
+		twitchUsers = twitch.NewLookup(fakeTwitch.Config(), fakeTwitch.Client())
 	}
 
 	youTube := NewFakeYouTube(t)
@@ -213,7 +228,7 @@ func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 		Raids:          raids.NewHandler(raids.NewService(raids.NewRepo(db))),
 		RankRequests:   rankrequests.NewHandler(rankrequests.NewService(rankrequests.NewRepo(db), clock.Fixed(FixedNow), rankRequestsNotifier, SiteBaseURL)),
 		Roster:         roster.NewHandler(roster.NewService(roster.NewRepo(db))),
-		Streams:        streams.NewHandler(streams.NewService(streams.NewRepo(db)), suggestedVideos),
+		Streams:        streams.NewHandler(streams.NewService(streams.NewRepo(db), twitchUsers, youTubeClient), suggestedVideos),
 		Submissions:    submissions.NewHandler(submissions.NewService(submissions.NewRepo(db), clock.Fixed(FixedNow), !options.submissionsDisabled, options.submissionStorage), options.submissionSlots),
 		Surveys:        surveys.NewHandler(surveys.NewService(surveys.NewRepo(db), clock.Fixed(FixedNow))),
 		AllowedOrigins: []string{"http://localhost:5173"},
@@ -232,7 +247,7 @@ func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	client.Jar = jar
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-	return &Server{Server: httpServer, Discord: discord, BattleNet: fakeBattleNet, Webhook: webhook, Announcements: announcementsWebhook, RankRequests: rankRequestsWebhook, YouTube: youTube, Turnstile: fakeTurnstile, Shell: fakeShell, db: db, client: client}
+	return &Server{Server: httpServer, Discord: discord, BattleNet: fakeBattleNet, Webhook: webhook, Announcements: announcementsWebhook, RankRequests: rankRequestsWebhook, YouTube: youTube, Turnstile: fakeTurnstile, Twitch: fakeTwitch, Shell: fakeShell, db: db, client: client}
 }
 
 type LoginOption func(*loginOptions)

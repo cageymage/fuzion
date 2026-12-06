@@ -14,6 +14,7 @@ type config struct {
 	allowedOrigins []string
 	discord        discordConfig
 	youtube        youTubeConfig
+	twitch         twitchConfig
 	battleNet      battleNetConfig
 
 	// Optional: empty disables the Discord ping for new applications, so local
@@ -67,6 +68,17 @@ func loadSubmissionsConfig() (submissionsConfig, error) {
 		cfg.storageLimitBytes = mb << 20
 	}
 	return cfg, nil
+}
+
+// Optional: without both, officers cannot add or change Twitch channels, because
+// each login is checked against Twitch when it is saved.
+type twitchConfig struct {
+	clientID     string
+	clientSecret string
+}
+
+func (c twitchConfig) configured() bool {
+	return c.clientID != "" && c.clientSecret != ""
 }
 
 // Both values are optional: without them the Home page simply has no suggested
@@ -171,6 +183,10 @@ func loadConfig() (config, error) {
 		allowedOrigins: allowedOrigins,
 		discord:        discord,
 		battleNet:      battleNet,
+		twitch: twitchConfig{
+			clientID:     os.Getenv("TWITCH_CLIENT_ID"),
+			clientSecret: os.Getenv("TWITCH_CLIENT_SECRET"),
+		},
 		youtube: youTubeConfig{
 			apiKey:     os.Getenv("YOUTUBE_API_KEY"),
 			playlistID: os.Getenv("YOUTUBE_PLAYLIST_ID"),

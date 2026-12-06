@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/cageymage/fuzion/backend/internal/synclog"
 	"github.com/cageymage/fuzion/backend/internal/twitch"
@@ -36,7 +37,14 @@ func (j *SyncTwitch) Run(ctx context.Context) error {
 	return j.syncLog.Record(ctx, twitchSyncSource, synclog.StatusOK, message)
 }
 
+// Refreshing identities only keeps logins and avatars tidy, so its failures are
+// noted in the sync log message instead of stopping the live-status update.
 func (j *SyncTwitch) sync(ctx context.Context) (string, error) {
+	refresh, refreshErr := j.refreshIdentities(ctx)
+	if refreshErr != nil {
+		slog.WarnContext(ctx, "refresh twitch identities", "error", refreshErr)
+	}
+
 	logins, err := j.repo.LinkedLogins(ctx)
 	if err != nil {
 		return "", fmt.Errorf("list channels to check: %w", err)
@@ -47,11 +55,6 @@ func (j *SyncTwitch) sync(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("ask twitch who is live: %w", err)
 	}
 
-	avatars, err := j.twitch.Avatars(ctx, logins)
-	if err != nil {
-		return "", fmt.Errorf("ask twitch for avatars: %w", err)
-	}
-
 	live := make(map[string]twitch.LiveStream, len(liveStreams))
 	for _, s := range liveStreams {
 		live[s.Login] = s
@@ -59,10 +62,87 @@ func (j *SyncTwitch) sync(ctx context.Context) (string, error) {
 	if err := j.repo.UpdateLiveStatus(ctx, live); err != nil {
 		return "", fmt.Errorf("store live status: %w", err)
 	}
-	if err := j.repo.UpdateProfileImages(ctx, avatars); err != nil {
+
+	message := fmt.Sprintf("%d of %d channels live", len(live), len(logins))
+	if refreshErr != nil {
+		return message + "; accounts and avatars not refreshed: " + refreshErr.Error(), nil
+	}
+	if err := j.repo.UpdateProfileImages(ctx, refresh.avatars); err != nil {
 		return "", fmt.Errorf("store avatars: %w", err)
 	}
-	return fmt.Sprintf("%d of %d channels live", len(live), len(logins)), nil
+	if refresh.notStored > 0 {
+		message += fmt.Sprintf("; Twitch account of %d channels not stored", refresh.notStored)
+	}
+	return message, nil
+}
+
+type identityRefresh struct {
+	// avatars is keyed by the login each channel is stored under after the refresh.
+	avatars   map[string]string
+	notStored int
+}
+
+// Channels with a stored Twitch user ID are matched by it, so a renamed login is
+// picked up; channels without one are matched by login and get the ID stored.
+// A channel whose new identity cannot be stored, for example because its new
+// login is already on another row, keeps its old one and the others go on.
+func (j *SyncTwitch) refreshIdentities(ctx context.Context) (identityRefresh, error) {
+	identities, err := j.repo.TwitchIdentities(ctx)
+	if err != nil {
+		return identityRefresh{}, fmt.Errorf("list twitch identities: %w", err)
+	}
+
+	var ids, logins []string
+	for _, identity := range identities {
+		if identity.TwitchUserID != nil {
+			ids = append(ids, *identity.TwitchUserID)
+		} else {
+			logins = append(logins, identity.Login)
+		}
+	}
+
+	byID, err := j.twitch.UsersByID(ctx, ids)
+	if err != nil {
+		return identityRefresh{}, fmt.Errorf("ask twitch for accounts by id: %w", err)
+	}
+	byLogin, err := j.twitch.Users(ctx, logins)
+	if err != nil {
+		return identityRefresh{}, fmt.Errorf("ask twitch for accounts by login: %w", err)
+	}
+	accountsByID := make(map[string]twitch.User, len(byID))
+	for _, u := range byID {
+		accountsByID[u.ID] = u
+	}
+	accountsByLogin := make(map[string]twitch.User, len(byLogin))
+	for _, u := range byLogin {
+		accountsByLogin[u.Login] = u
+	}
+
+	refresh := identityRefresh{avatars: make(map[string]string, len(identities))}
+	for _, identity := range identities {
+		var account twitch.User
+		var found bool
+		if identity.TwitchUserID != nil {
+			account, found = accountsByID[*identity.TwitchUserID]
+		} else {
+			account, found = accountsByLogin[identity.Login]
+		}
+		if !found {
+			continue
+		}
+		if account.Login == identity.Login && identity.TwitchUserID != nil {
+			refresh.avatars[identity.Login] = account.ProfileImageURL
+			continue
+		}
+		if err := j.repo.UpdateTwitchIdentity(ctx, identity.ID, account.ID, account.Login); err != nil {
+			slog.WarnContext(ctx, "store twitch identity", "stream_id", identity.ID, "login", identity.Login, "new_login", account.Login, "error", err)
+			refresh.notStored++
+			refresh.avatars[identity.Login] = account.ProfileImageURL
+			continue
+		}
+		refresh.avatars[account.Login] = account.ProfileImageURL
+	}
+	return refresh, nil
 }
 
 type SyncYouTube struct {

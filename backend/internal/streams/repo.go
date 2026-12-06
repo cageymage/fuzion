@@ -2,10 +2,12 @@ package streams
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jmoiron/sqlx"
 
 	"github.com/cageymage/fuzion/backend/internal/twitch"
@@ -31,7 +33,8 @@ type Stream struct {
 const selectStream = `
 	SELECT id, streamer_name, game_name, stream_title, viewer_count, thumbnail_url, profile_image_url, channel_url, is_live, is_live_other_game,
 		CASE WHEN youtube_channel_id IS NOT NULL THEN 'youtube' ELSE 'twitch' END AS platform
-	FROM streams`
+	FROM streams
+	WHERE status = 'approved'`
 
 // The column each platform's sync matches its channel IDs against. Only these
 // constants are ever interpolated into SQL.
@@ -58,7 +61,7 @@ func NewRepo(db *sqlx.DB) *Repo {
 
 func (r *Repo) ListLive(ctx context.Context) ([]Stream, error) {
 	const query = selectStream + `
-		WHERE is_live
+		AND is_live
 		ORDER BY viewer_count DESC`
 
 	live := []Stream{}
@@ -70,7 +73,7 @@ func (r *Repo) ListLive(ctx context.Context) ([]Stream, error) {
 
 func (r *Repo) LinkedLogins(ctx context.Context) ([]string, error) {
 	logins := []string{}
-	if err := r.db.SelectContext(ctx, &logins, `SELECT twitch_login FROM streams WHERE twitch_login IS NOT NULL ORDER BY twitch_login`); err != nil {
+	if err := r.db.SelectContext(ctx, &logins, `SELECT twitch_login FROM streams WHERE status = 'approved' AND twitch_login IS NOT NULL ORDER BY twitch_login`); err != nil {
 		return nil, fmt.Errorf("select twitch logins: %w", err)
 	}
 	return logins, nil
@@ -78,7 +81,7 @@ func (r *Repo) LinkedLogins(ctx context.Context) ([]string, error) {
 
 func (r *Repo) YouTubeChannelIDs(ctx context.Context) ([]string, error) {
 	ids := []string{}
-	if err := r.db.SelectContext(ctx, &ids, `SELECT youtube_channel_id FROM streams WHERE youtube_channel_id IS NOT NULL ORDER BY youtube_channel_id`); err != nil {
+	if err := r.db.SelectContext(ctx, &ids, `SELECT youtube_channel_id FROM streams WHERE status = 'approved' AND youtube_channel_id IS NOT NULL ORDER BY youtube_channel_id`); err != nil {
 		return nil, fmt.Errorf("select youtube channel ids: %w", err)
 	}
 	return ids, nil
@@ -179,4 +182,154 @@ func (r *Repo) ListAll(ctx context.Context) ([]Stream, error) {
 		return nil, fmt.Errorf("select all streams: %w", err)
 	}
 	return all, nil
+}
+
+const uniqueViolationCode = "23505"
+
+type ManagedStream struct {
+	ID           uuid.UUID `db:"id"            json:"id"`
+	StreamerName string    `db:"streamer_name" json:"streamerName"`
+	Platform     string    `db:"platform"      json:"platform"`
+	Channel      string    `db:"channel"       json:"channel"`
+	Handle       *string   `db:"handle"        json:"handle"`
+	ChannelURL   string    `db:"channel_url"   json:"channelUrl"`
+	Status       string    `db:"status"        json:"status"`
+}
+
+// ChannelDetails is everything stored about a channel an officer enters. TwitchUserID
+// and AvatarURL are nil for YouTube channels.
+type ChannelDetails struct {
+	Platform      string
+	Channel       string
+	StreamerName  string
+	ChannelURL    string
+	TwitchUserID  *string
+	AvatarURL     *string
+	YouTubeHandle *string
+}
+
+const selectManaged = `
+	SELECT id, streamer_name, channel_url, status, youtube_handle AS handle,
+		CASE WHEN youtube_channel_id IS NOT NULL THEN 'youtube' ELSE 'twitch' END AS platform,
+		COALESCE(youtube_channel_id, twitch_login, '') AS channel
+	FROM streams`
+
+func (r *Repo) ListManaged(ctx context.Context) ([]ManagedStream, error) {
+	managed := []ManagedStream{}
+	if err := r.db.SelectContext(ctx, &managed, selectManaged+` ORDER BY streamer_name, id`); err != nil {
+		return nil, fmt.Errorf("select managed streams: %w", err)
+	}
+	return managed, nil
+}
+
+func (r *Repo) Get(ctx context.Context, id uuid.UUID) (ManagedStream, error) {
+	var managed ManagedStream
+	err := r.db.GetContext(ctx, &managed, selectManaged+` WHERE id = $1`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ManagedStream{}, ErrNotFound
+	}
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("select stream: %w", err)
+	}
+	return managed, nil
+}
+
+func (r *Repo) Insert(ctx context.Context, id uuid.UUID, d ChannelDetails) (ManagedStream, error) {
+	const query = `
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id, youtube_channel_id, profile_image_url, youtube_handle, status)
+		VALUES ($1, $2, '', $3, $4, $5, $6, $7, $8, 'approved')`
+
+	twitchLogin, youTubeID := channelColumns(d)
+	if _, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle); err != nil {
+		return ManagedStream{}, mapUniqueViolation(fmt.Errorf("insert stream: %w", err))
+	}
+	return r.Get(ctx, id)
+}
+
+func (r *Repo) Rename(ctx context.Context, id uuid.UUID, name string) (ManagedStream, error) {
+	res, err := r.db.ExecContext(ctx, `UPDATE streams SET streamer_name = $2 WHERE id = $1`, id, name)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("rename stream: %w", err)
+	}
+	if err := requireAffected(res); err != nil {
+		return ManagedStream{}, err
+	}
+	return r.Get(ctx, id)
+}
+
+// Replace points the row at a different channel on the same platform and clears the
+// live state the old channel had, so the next sync starts from a clean slate.
+func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails) (ManagedStream, error) {
+	const query = `
+		UPDATE streams
+		SET streamer_name = $2, channel_url = $3, twitch_login = $4, twitch_user_id = $5, youtube_channel_id = $6, profile_image_url = $7, youtube_handle = $8,
+			is_live = false, is_live_other_game = false, viewer_count = 0, stream_title = '', game_name = '', thumbnail_url = NULL
+		WHERE id = $1`
+
+	twitchLogin, youTubeID := channelColumns(d)
+	res, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle)
+	if err != nil {
+		return ManagedStream{}, mapUniqueViolation(fmt.Errorf("replace stream channel: %w", err))
+	}
+	if err := requireAffected(res); err != nil {
+		return ManagedStream{}, err
+	}
+	return r.Get(ctx, id)
+}
+
+func (r *Repo) Delete(ctx context.Context, id uuid.UUID) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM streams WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("delete stream: %w", err)
+	}
+	return requireAffected(res)
+}
+
+func channelColumns(d ChannelDetails) (twitchLogin, youTubeID *string) {
+	if d.Platform == PlatformYouTube {
+		return nil, &d.Channel
+	}
+	return &d.Channel, nil
+}
+
+func requireAffected(res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("count affected rows: %w", err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+func mapUniqueViolation(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode {
+		return fmt.Errorf("%w: %w", ErrChannelExists, err)
+	}
+	return err
+}
+
+type TwitchIdentity struct {
+	ID           uuid.UUID `db:"id"`
+	Login        string    `db:"twitch_login"`
+	TwitchUserID *string   `db:"twitch_user_id"`
+}
+
+func (r *Repo) TwitchIdentities(ctx context.Context) ([]TwitchIdentity, error) {
+	identities := []TwitchIdentity{}
+	if err := r.db.SelectContext(ctx, &identities, `SELECT id, twitch_login, twitch_user_id FROM streams WHERE status = 'approved' AND twitch_login IS NOT NULL ORDER BY twitch_login`); err != nil {
+		return nil, fmt.Errorf("select twitch identities: %w", err)
+	}
+	return identities, nil
+}
+
+func (r *Repo) UpdateTwitchIdentity(ctx context.Context, id uuid.UUID, userID, login string) error {
+	const query = `UPDATE streams SET twitch_user_id = $2, twitch_login = $3, channel_url = 'https://twitch.tv/' || $3 WHERE id = $1`
+
+	if _, err := r.db.ExecContext(ctx, query, id, userID, login); err != nil {
+		return fmt.Errorf("update twitch identity: %w", err)
+	}
+	return nil
 }

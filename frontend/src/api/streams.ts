@@ -1,5 +1,7 @@
-import type { Stream, SuggestedVideo } from '../types/streams'
-import { apiGet, apiGetOptional } from './client'
+import type { ManagedStream, Stream, StreamChannelInput, SuggestedVideo } from '../types/streams'
+import { apiDelete, apiGet, apiGetOptional, apiSend } from './client'
+
+export const managedStreamsQueryKey = ['streams', 'manage'] as const
 
 export function fetchLiveStreams(): Promise<Stream[]> {
   return apiGet<Stream[]>('/streams/live')
@@ -11,4 +13,20 @@ export function fetchStreams(): Promise<Stream[]> {
 
 export function fetchSuggestedVideo(): Promise<SuggestedVideo | null> {
   return apiGetOptional<SuggestedVideo>('/streams/suggested-video')
+}
+
+export function fetchManagedStreams(): Promise<ManagedStream[]> {
+  return apiGet<ManagedStream[]>('/streams/manage')
+}
+
+export function createStream(input: StreamChannelInput): Promise<ManagedStream> {
+  return apiSend<ManagedStream>('POST', '/streams', input)
+}
+
+export function updateStream(id: string, input: Omit<StreamChannelInput, 'platform'>): Promise<ManagedStream> {
+  return apiSend<ManagedStream>('PUT', `/streams/${id}`, input)
+}
+
+export function deleteStream(id: string): Promise<void> {
+  return apiDelete(`/streams/${id}`)
 }

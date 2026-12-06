@@ -292,36 +292,7 @@ func TestLiveStreams_ReturnsError_WhenCredentialsAreRejected(t *testing.T) {
 	}
 }
 
-func TestAvatars_ReturnsProfileImagesByLogin_WhenTwitchResponds(t *testing.T) {
-	// given Twitch knows two of the three requested users
-	fake := newFakeTwitch(t)
-	fake.users = []map[string]any{
-		{"login": "thundermane", "profile_image_url": "https://static-cdn.jtvnw.net/jtv_user_pictures/thundermane.png"},
-		{"login": "Moonveil", "profile_image_url": "https://static-cdn.jtvnw.net/jtv_user_pictures/moonveil.png"},
-	}
-
-	// when I ask for their avatars
-	got, err := fake.client().Avatars(context.Background(), []string{"thundermane", "moonveil", "ghost"})
-
-	// then I expect a profile image per known login, keyed by lowercase login
-	if err != nil {
-		t.Fatalf("Avatars: %v", err)
-	}
-	want := map[string]string{
-		"thundermane": "https://static-cdn.jtvnw.net/jtv_user_pictures/thundermane.png",
-		"moonveil":    "https://static-cdn.jtvnw.net/jtv_user_pictures/moonveil.png",
-	}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("unexpected avatars (-want +got):\n%s", diff)
-	}
-	for _, part := range []string{"login=thundermane", "login=moonveil", "login=ghost"} {
-		if !strings.Contains(fake.usersURL[0], part) {
-			t.Errorf("expected query %q to contain %q", fake.usersURL[0], part)
-		}
-	}
-}
-
-func TestAvatars_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
+func TestUsers_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
 	// given a client that has already asked which channels are live
 	fake := newFakeTwitch(t)
 	client := fake.client()
@@ -329,9 +300,9 @@ func TestAvatars_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
 		t.Fatalf("LiveStreams: %v", err)
 	}
 
-	// when I ask for avatars
-	if _, err := client.Avatars(context.Background(), []string{"thundermane"}); err != nil {
-		t.Fatalf("Avatars: %v", err)
+	// when I look a login up
+	if _, err := client.Users(context.Background(), []string{"thundermane"}); err != nil {
+		t.Fatalf("Users: %v", err)
 	}
 
 	// then I expect only one token request in total
@@ -340,16 +311,58 @@ func TestAvatars_ReusesAppToken_WhenLiveStreamsWasCalledFirst(t *testing.T) {
 	}
 }
 
-func TestAvatars_ReturnsError_WhenTwitchRespondsWithServerError(t *testing.T) {
+func TestUsers_ReturnsError_WhenTwitchRespondsWithServerError(t *testing.T) {
 	// given Twitch is down
 	fake := newFakeTwitch(t)
 	fake.status = http.StatusInternalServerError
 
-	// when I ask for avatars
-	_, err := fake.client().Avatars(context.Background(), []string{"thundermane"})
+	// when I look a login up
+	_, err := fake.client().Users(context.Background(), []string{"thundermane"})
 
 	// then I expect an error
 	if err == nil {
 		t.Fatal("expected an error when Twitch is down")
+	}
+}
+
+func TestUsers_ReturnsIdAndLogin_WhenTwitchKnowsTheLogin(t *testing.T) {
+	// given Twitch knows one of two requested logins
+	fake := newFakeTwitch(t)
+	fake.users = []map[string]any{{"id": "141981764", "login": "Thundermane", "profile_image_url": "https://cdn.example/thundermane.png"}}
+
+	// when I look the logins up
+	got, err := fake.client().Users(context.Background(), []string{"thundermane", "nosuchchannel"})
+
+	// then I expect only the known account, with its ID and a lowercase login
+	if err != nil {
+		t.Fatalf("Users: %v", err)
+	}
+	want := []twitch.User{{ID: "141981764", Login: "thundermane", ProfileImageURL: "https://cdn.example/thundermane.png"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("unexpected users (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"login=thundermane&login=nosuchchannel"}, fake.usersURL); diff != "" {
+		t.Errorf("unexpected users requests (-want +got):\n%s", diff)
+	}
+}
+
+func TestUsersByID_AsksTwitchByIdAndReturnsCurrentLogin_WhenAChannelWasRenamed(t *testing.T) {
+	// given Twitch reports account 141981764 under its new login
+	fake := newFakeTwitch(t)
+	fake.users = []map[string]any{{"id": "141981764", "login": "thundermane_tv", "profile_image_url": ""}}
+
+	// when I look the account up by ID
+	got, err := fake.client().UsersByID(context.Background(), []string{"141981764"})
+
+	// then I expect the new login and an id query
+	if err != nil {
+		t.Fatalf("UsersByID: %v", err)
+	}
+	want := []twitch.User{{ID: "141981764", Login: "thundermane_tv"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("unexpected users (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"id=141981764"}, fake.usersURL); diff != "" {
+		t.Errorf("unexpected users requests (-want +got):\n%s", diff)
 	}
 }

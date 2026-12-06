@@ -15,6 +15,7 @@ import { News } from '../pages/News/News'
 import { OfficerApplications } from '../pages/OfficerApplications/OfficerApplications'
 import { OfficerRaidProgress } from '../pages/OfficerRaidProgress/OfficerRaidProgress'
 import { OfficerRankRequests } from '../pages/OfficerRankRequests/OfficerRankRequests'
+import { OfficerStreams } from '../pages/OfficerStreams/OfficerStreams'
 import { OfficerSurveyManage } from '../pages/OfficerSurveyManage/OfficerSurveyManage'
 import { OfficerSurveyNew } from '../pages/OfficerSurveyNew/OfficerSurveyNew'
 import { OfficerSubmissions } from '../pages/OfficerSubmissions/OfficerSubmissions'
@@ -62,6 +63,7 @@ export function App() {
             <Route path="/officer/raid-progress" element={<OfficerRaidProgress />} />
             <Route path="/officer/applications" element={<OfficerApplications />} />
             <Route path="/officer/rank-requests" element={<OfficerRankRequests />} />
+            <Route path="/officer/streams" element={<OfficerStreams />} />
             <Route path="/officer/submissions" element={<OfficerSubmissions />} />
             <Route path="/officer/surveys" element={<OfficerSurveys />} />
             <Route path="/officer/surveys/new" element={<OfficerSurveyNew />} />

@@ -154,6 +154,12 @@ services:
         sync: false
       - key: YOUTUBE_PLAYLIST_ID
         sync: false
+      # Optional: without both, officers cannot add or change Twitch channels (the
+      # login is checked against Twitch on save). Same values as fuzion-sync-twitch.
+      - key: TWITCH_CLIENT_ID
+        sync: false
+      - key: TWITCH_CLIENT_SECRET
+        sync: false
 
   # Runs the same image as fuzion-api with a different command; each sync job
   # is one invocation (see backend/cmd/sync). Without the Twitch credentials the

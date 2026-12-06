@@ -24,6 +24,9 @@ function OfficerLinks() {
           </span>
         )}
       </p>
+      <p>
+        <Link to="/officer/streams">Streams</Link>
+      </p>
     </section>
   )
 }

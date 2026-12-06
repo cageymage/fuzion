@@ -736,6 +736,15 @@ describe('Dashboard', () => {
     expect(await within(section).findByText('3 pending')).toBeInTheDocument()
   })
 
+  it('should show officers a link to the streams admin page', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(officer)))
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const section = await screen.findByRole('region', { name: 'Officer' })
+    expect(within(section).getByRole('link', { name: 'Streams' })).toHaveAttribute('href', '/officer/streams')
+  })
+
   it("should update the officer's pending count when they file a rank request for their own character", async () => {
     let open = 0
     server.use(
