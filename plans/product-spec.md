@@ -59,7 +59,7 @@ Guild name used throughout this spec: **Fuzion**, realm `Emberreach`, region `us
 > **Streams: how channels are added (#185):** members submit, officers approve. A logged-in Discord user who is in the guild server (the `DISCORD_GUILD_ID` check from #161) submits a Twitch login or YouTube channel ID. The row is created `pending` and only `approved` rows appear on the Streams page, the home Live Now widget and the suggested-video fallback. Officer approval is the ownership check, so Twitch OAuth is not needed at the start. Officers can also add, edit and remove channels directly (those rows are `approved` at once). Rules:
 >
 > - A member has at most one channel per platform (one Twitch, one YouTube).
-> - On approval the backend resolves and stores the Twitch user ID, and the Twitch sync keys on it instead of `twitch_login`, so a login rename does not orphan the row.
+> - The backend checks each channel with Twitch or YouTube when it is added or submitted, so officers only ever see channels that exist, and stores the Twitch user ID. The Twitch sync keys on that ID instead of `twitch_login`, so a login rename does not orphan the row.
 > - Existing rows have no owner and stay officer-managed; there is no backfill.
 > - A declined submission carries an optional officer-written reason that the member sees on their dashboard.
 > - Blocking is reversible and comes in two forms: by channel (platform plus channel ID, so it cannot be resubmitted) and by user (cannot submit at all).
