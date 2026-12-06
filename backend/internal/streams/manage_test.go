@@ -18,13 +18,15 @@ const (
 )
 
 type managedStreamJSON struct {
-	ID           string `json:"id"`
-	StreamerName string `json:"streamerName"`
-	Platform     string `json:"platform"`
-	Channel      string `json:"channel"`
-	ChannelURL   string `json:"channelUrl"`
-	Handle       *string `json:"handle"`
-	Status       string `json:"status"`
+	ID            string  `json:"id"`
+	StreamerName  string  `json:"streamerName"`
+	Platform      string  `json:"platform"`
+	Channel       string  `json:"channel"`
+	ChannelURL    string  `json:"channelUrl"`
+	Handle        *string `json:"handle"`
+	OwnerName     *string `json:"ownerName"`
+	DeclineReason string  `json:"declineReason"`
+	Status        string  `json:"status"`
 }
 
 type storedStream struct {

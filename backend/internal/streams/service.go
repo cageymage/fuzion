@@ -18,7 +18,12 @@ const (
 	PlatformTwitch  = "twitch"
 	PlatformYouTube = "youtube"
 
-	maxStreamerNameLength = 100
+	StatusPending  = "pending"
+	StatusApproved = "approved"
+	StatusDeclined = "declined"
+
+	maxStreamerNameLength  = 100
+	maxDeclineReasonLength = 500
 )
 
 var (
@@ -28,6 +33,10 @@ var (
 	ErrTwitchUnavailable  = errors.New("twitch could not be reached, try again")
 	ErrYouTubeNotFound    = errors.New("youtube does not know that channel")
 	ErrYouTubeUnavailable = errors.New("youtube could not be reached, try again")
+	ErrAlreadySubmitted   = errors.New("you already have a channel on that platform")
+	ErrNotYours           = errors.New("that channel is not yours")
+	ErrNotPending         = errors.New("that submission is no longer pending")
+	ErrNotWithdrawable    = errors.New("approved channels can only be removed by an officer")
 
 	twitchLoginPattern   = regexp.MustCompile(`^[a-z0-9_]{1,25}$`)
 	youTubeIDPattern     = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
@@ -105,7 +114,7 @@ func (s *Service) Create(ctx context.Context, req SaveRequest) (ManagedStream, e
 	if err != nil {
 		return ManagedStream{}, err
 	}
-	created, err := s.repo.Insert(ctx, uuid.New(), details)
+	created, err := s.repo.Insert(ctx, uuid.New(), details, nil, StatusApproved)
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("add %s channel %s: %w", req.Platform, channel, err)
 	}
@@ -142,7 +151,7 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, req SaveRequest) (Ma
 		}
 		return updated, nil
 	}
-	updated, err := s.repo.Replace(ctx, id, details)
+	updated, err := s.repo.Replace(ctx, id, details, nil)
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("change channel of stream %s to %s: %w", id, channel, err)
 	}
@@ -234,4 +243,113 @@ func (s *Service) youTubeDetails(ctx context.Context, channel, name string) (Cha
 		details.ChannelURL = "https://www.youtube.com/" + resolved.Handle
 	}
 	return details, nil
+}
+
+type ResolveRequest struct {
+	Status string `json:"status"`
+	Reason string `json:"reason"`
+}
+
+func (s *Service) ListMine(ctx context.Context, userID uuid.UUID) ([]ManagedStream, error) {
+	owned, err := s.repo.ListOwnedBy(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("my streams: %w", err)
+	}
+	return owned, nil
+}
+
+// Submit files a pending channel for the member. A declined submission on the same
+// platform is replaced rather than left behind, so a member always has at most one
+// row per platform.
+func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest) (ManagedStream, error) {
+	channel, name, err := validate(req.Platform, req.Channel, req.StreamerName)
+	if err != nil {
+		return ManagedStream{}, err
+	}
+
+	owned, err := s.repo.ListOwnedBy(ctx, userID)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("load my streams: %w", err)
+	}
+	var declined *ManagedStream
+	for i, existing := range owned {
+		if existing.Platform != req.Platform {
+			continue
+		}
+		if existing.Status != StatusDeclined {
+			return ManagedStream{}, ErrAlreadySubmitted
+		}
+		declined = &owned[i]
+	}
+
+	details, err := s.channelDetails(ctx, req.Platform, channel, name)
+	if err != nil {
+		return ManagedStream{}, err
+	}
+	pending := StatusPending
+	if declined != nil {
+		submitted, err := s.repo.Replace(ctx, declined.ID, details, &pending)
+		if err != nil {
+			return ManagedStream{}, fmt.Errorf("resubmit %s channel %s: %w", req.Platform, details.Channel, err)
+		}
+		return submitted, nil
+	}
+	submitted, err := s.repo.Insert(ctx, uuid.New(), details, &userID, StatusPending)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("submit %s channel %s: %w", req.Platform, details.Channel, err)
+	}
+	return submitted, nil
+}
+
+// Withdraw lets a member take back a submission that is still pending or was declined;
+// once a channel is approved only an officer can remove it.
+func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID) error {
+	stream, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load stream %s: %w", id, err)
+	}
+	if stream.OwnerID == nil || *stream.OwnerID != userID {
+		return ErrNotYours
+	}
+	if stream.Status == StatusApproved {
+		return ErrNotWithdrawable
+	}
+	if err := s.repo.Delete(ctx, id); err != nil {
+		return fmt.Errorf("withdraw stream %s: %w", id, err)
+	}
+	return nil
+}
+
+func (s *Service) Resolve(ctx context.Context, id uuid.UUID, req ResolveRequest) (ManagedStream, error) {
+	reason := strings.TrimSpace(req.Reason)
+	switch {
+	case req.Status != StatusApproved && req.Status != StatusDeclined:
+		return ManagedStream{}, &ValidationError{Field: "status", Problem: "must be approved or declined"}
+	case utf8.RuneCountInString(reason) > maxDeclineReasonLength:
+		return ManagedStream{}, &ValidationError{Field: "reason", Problem: fmt.Sprintf("must be at most %d characters", maxDeclineReasonLength)}
+	}
+	if req.Status == StatusApproved {
+		reason = ""
+	}
+
+	stream, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("load stream %s: %w", id, err)
+	}
+	if stream.Status != StatusPending {
+		return ManagedStream{}, ErrNotPending
+	}
+	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("resolve stream %s: %w", id, err)
+	}
+	return resolved, nil
+}
+
+func (s *Service) CountPending(ctx context.Context) (int, error) {
+	n, err := s.repo.CountPending(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("count pending streams: %w", err)
+	}
+	return n, nil
 }

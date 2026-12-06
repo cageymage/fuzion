@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
-import { createStream, deleteStream, fetchManagedStreams, managedStreamsQueryKey, updateStream } from '../../api/streams'
-import type { StreamChannelInput } from '../../types/streams'
+import {
+  createStream,
+  deleteStream,
+  fetchManagedStreams,
+  managedStreamsQueryKey,
+  resolveStream,
+  updateStream,
+} from '../../api/streams'
+import type { StreamChannelInput, StreamDecision } from '../../types/streams'
 
 function isAccessDenied(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 401 || error.status === 403)
@@ -38,4 +45,13 @@ export function useUpdateStream() {
 export function useDeleteStream() {
   const refresh = useRefreshStreams()
   return useMutation({ mutationFn: (id: string) => deleteStream(id), onSuccess: refresh })
+}
+
+export function useResolveStream() {
+  const refresh = useRefreshStreams()
+  return useMutation({
+    mutationFn: ({ id, status, reason }: { id: string; status: StreamDecision; reason: string }) =>
+      resolveStream(id, status, reason),
+    onSuccess: refresh,
+  })
 }

@@ -2,14 +2,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
 import { battlenetLinkUrl, unlinkBattlenet } from '../../api/auth'
 import { fetchOpenRankRequestCount, rankRequestsQueryKey } from '../../api/rankRequests'
+import { fetchPendingStreamCount, pendingStreamCountQueryKey } from '../../api/streams'
 import { currentUserQueryKey, useCurrentUser } from '../../hooks/useCurrentUser'
 import { useLoginUrl } from '../../hooks/useLoginUrl'
 import styles from './Dashboard.module.css'
 import { MyCharacters } from './MyCharacters'
+import { MyStreams } from './MyStreams'
 import { myCharactersQueryKey } from './myCharactersQueryKey'
 
 function OfficerLinks() {
   const count = useQuery({ queryKey: [...rankRequestsQueryKey, 'count'], queryFn: fetchOpenRankRequestCount })
+  const pendingStreams = useQuery({ queryKey: pendingStreamCountQueryKey, queryFn: fetchPendingStreamCount })
 
   return (
     <section aria-labelledby="officer-heading" className={styles.section}>
@@ -26,6 +29,11 @@ function OfficerLinks() {
       </p>
       <p>
         <Link to="/officer/streams">Streams</Link>
+        {pendingStreams.isSuccess && (
+          <span className={styles.pendingBadge}>
+            {pendingStreams.data.pending === 0 ? 'none to review' : `${pendingStreams.data.pending} to review`}
+          </span>
+        )}
       </p>
     </section>
   )
@@ -132,6 +140,8 @@ export function Dashboard() {
       </section>
 
       {user.battlenetLinked && <MyCharacters />}
+
+      <MyStreams canSubmit={user.isGuildMember} />
 
       {user.isOfficer && <OfficerLinks />}
     </article>

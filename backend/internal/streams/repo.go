@@ -186,14 +186,19 @@ func (r *Repo) ListAll(ctx context.Context) ([]Stream, error) {
 
 const uniqueViolationCode = "23505"
 
+const ownerPlatformIndex = "streams_owner_platform_key"
+
 type ManagedStream struct {
-	ID           uuid.UUID `db:"id"            json:"id"`
-	StreamerName string    `db:"streamer_name" json:"streamerName"`
-	Platform     string    `db:"platform"      json:"platform"`
-	Channel      string    `db:"channel"       json:"channel"`
-	Handle       *string   `db:"handle"        json:"handle"`
-	ChannelURL   string    `db:"channel_url"   json:"channelUrl"`
-	Status       string    `db:"status"        json:"status"`
+	ID            uuid.UUID  `db:"id"             json:"id"`
+	StreamerName  string     `db:"streamer_name"  json:"streamerName"`
+	Platform      string     `db:"platform"       json:"platform"`
+	Channel       string     `db:"channel"        json:"channel"`
+	Handle        *string    `db:"handle"         json:"handle"`
+	ChannelURL    string     `db:"channel_url"    json:"channelUrl"`
+	Status        string     `db:"status"         json:"status"`
+	OwnerID       *uuid.UUID `db:"owner_user_id"  json:"-"`
+	OwnerName     *string    `db:"owner_name"     json:"ownerName"`
+	DeclineReason string     `db:"decline_reason" json:"declineReason"`
 }
 
 // ChannelDetails is everything stored about a channel an officer enters. TwitchUserID
@@ -209,22 +214,39 @@ type ChannelDetails struct {
 }
 
 const selectManaged = `
-	SELECT id, streamer_name, channel_url, status, youtube_handle AS handle,
-		CASE WHEN youtube_channel_id IS NOT NULL THEN 'youtube' ELSE 'twitch' END AS platform,
-		COALESCE(youtube_channel_id, twitch_login, '') AS channel
-	FROM streams`
+	SELECT s.id, s.streamer_name, s.channel_url, s.status, s.youtube_handle AS handle, s.owner_user_id, s.decline_reason, u.username AS owner_name,
+		CASE WHEN s.youtube_channel_id IS NOT NULL THEN 'youtube' ELSE 'twitch' END AS platform,
+		COALESCE(s.youtube_channel_id, s.twitch_login, '') AS channel
+	FROM streams s
+	LEFT JOIN users u ON u.id = s.owner_user_id`
 
 func (r *Repo) ListManaged(ctx context.Context) ([]ManagedStream, error) {
 	managed := []ManagedStream{}
-	if err := r.db.SelectContext(ctx, &managed, selectManaged+` ORDER BY streamer_name, id`); err != nil {
+	if err := r.db.SelectContext(ctx, &managed, selectManaged+` ORDER BY s.streamer_name, s.id`); err != nil {
 		return nil, fmt.Errorf("select managed streams: %w", err)
 	}
 	return managed, nil
 }
 
+func (r *Repo) ListOwnedBy(ctx context.Context, userID uuid.UUID) ([]ManagedStream, error) {
+	owned := []ManagedStream{}
+	if err := r.db.SelectContext(ctx, &owned, selectManaged+` WHERE s.owner_user_id = $1 ORDER BY s.streamer_name, s.id`, userID); err != nil {
+		return nil, fmt.Errorf("select streams owned by %s: %w", userID, err)
+	}
+	return owned, nil
+}
+
+func (r *Repo) CountPending(ctx context.Context) (int, error) {
+	var n int
+	if err := r.db.GetContext(ctx, &n, `SELECT count(*) FROM streams WHERE status = 'pending'`); err != nil {
+		return 0, fmt.Errorf("count pending streams: %w", err)
+	}
+	return n, nil
+}
+
 func (r *Repo) Get(ctx context.Context, id uuid.UUID) (ManagedStream, error) {
 	var managed ManagedStream
-	err := r.db.GetContext(ctx, &managed, selectManaged+` WHERE id = $1`, id)
+	err := r.db.GetContext(ctx, &managed, selectManaged+` WHERE s.id = $1`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ManagedStream{}, ErrNotFound
 	}
@@ -234,13 +256,14 @@ func (r *Repo) Get(ctx context.Context, id uuid.UUID) (ManagedStream, error) {
 	return managed, nil
 }
 
-func (r *Repo) Insert(ctx context.Context, id uuid.UUID, d ChannelDetails) (ManagedStream, error) {
+// Insert adds a channel with the given status; ownerID is nil for channels officers enter.
+func (r *Repo) Insert(ctx context.Context, id uuid.UUID, d ChannelDetails, ownerID *uuid.UUID, status string) (ManagedStream, error) {
 	const query = `
-		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id, youtube_channel_id, profile_image_url, youtube_handle, status)
-		VALUES ($1, $2, '', $3, $4, $5, $6, $7, $8, 'approved')`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id, youtube_channel_id, profile_image_url, youtube_handle, owner_user_id, status)
+		VALUES ($1, $2, '', $3, $4, $5, $6, $7, $8, $9, $10)`
 
 	twitchLogin, youTubeID := channelColumns(d)
-	if _, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle); err != nil {
+	if _, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle, ownerID, status); err != nil {
 		return ManagedStream{}, mapUniqueViolation(fmt.Errorf("insert stream: %w", err))
 	}
 	return r.Get(ctx, id)
@@ -258,21 +281,38 @@ func (r *Repo) Rename(ctx context.Context, id uuid.UUID, name string) (ManagedSt
 }
 
 // Replace points the row at a different channel on the same platform and clears the
-// live state the old channel had, so the next sync starts from a clean slate.
-func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails) (ManagedStream, error) {
+// live state the old channel had, so the next sync starts from a clean slate. A
+// non-nil status also sets the status and clears the decline reason.
+func (r *Repo) Replace(ctx context.Context, id uuid.UUID, d ChannelDetails, status *string) (ManagedStream, error) {
 	const query = `
 		UPDATE streams
 		SET streamer_name = $2, channel_url = $3, twitch_login = $4, twitch_user_id = $5, youtube_channel_id = $6, profile_image_url = $7, youtube_handle = $8,
+			status = COALESCE($9, status), decline_reason = CASE WHEN $9::text IS NULL THEN decline_reason ELSE '' END,
 			is_live = false, is_live_other_game = false, viewer_count = 0, stream_title = '', game_name = '', thumbnail_url = NULL
 		WHERE id = $1`
 
 	twitchLogin, youTubeID := channelColumns(d)
-	res, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle)
+	res, err := r.db.ExecContext(ctx, query, id, d.StreamerName, d.ChannelURL, twitchLogin, d.TwitchUserID, youTubeID, d.AvatarURL, d.YouTubeHandle, status)
 	if err != nil {
 		return ManagedStream{}, mapUniqueViolation(fmt.Errorf("replace stream channel: %w", err))
 	}
 	if err := requireAffected(res); err != nil {
 		return ManagedStream{}, err
+	}
+	return r.Get(ctx, id)
+}
+
+func (r *Repo) SetStatus(ctx context.Context, id uuid.UUID, status, declineReason string) (ManagedStream, error) {
+	res, err := r.db.ExecContext(ctx, `UPDATE streams SET status = $2, decline_reason = $3 WHERE id = $1 AND status = 'pending'`, id, status, declineReason)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("set stream status: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("count affected rows: %w", err)
+	}
+	if n == 0 {
+		return ManagedStream{}, ErrNotPending
 	}
 	return r.Get(ctx, id)
 }
@@ -306,6 +346,9 @@ func requireAffected(res sql.Result) error {
 func mapUniqueViolation(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolationCode {
+		if pgErr.ConstraintName == ownerPlatformIndex {
+			return fmt.Errorf("%w: %w", ErrAlreadySubmitted, err)
+		}
 		return fmt.Errorf("%w: %w", ErrChannelExists, err)
 	}
 	return err
