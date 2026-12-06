@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/cageymage/fuzion/backend/internal/clock"
 	"github.com/cageymage/fuzion/backend/internal/twitch"
 	"github.com/cageymage/fuzion/backend/internal/youtube"
 )
@@ -28,7 +29,7 @@ const (
 
 var (
 	ErrNotFound           = errors.New("stream not found")
-	ErrChannelExists      = errors.New("that channel is already listed")
+	ErrChannelExists      = errors.New("that channel is already listed or waiting for review")
 	ErrTwitchUserNotFound = errors.New("twitch does not know that channel")
 	ErrTwitchUnavailable  = errors.New("twitch could not be reached, try again")
 	ErrYouTubeNotFound    = errors.New("youtube does not know that channel")
@@ -87,6 +88,7 @@ type TwitchOwnership interface {
 
 type Service struct {
 	repo        *Repo
+	clock       clock.Clock
 	twitchUsers TwitchUsers
 	youTube     YouTubeChannels
 	ownership   TwitchOwnership
@@ -100,8 +102,8 @@ func WithTwitchOwnership(ownership TwitchOwnership) ServiceOption {
 	return func(s *Service) { s.ownership = ownership }
 }
 
-func NewService(repo *Repo, twitchUsers TwitchUsers, youTube YouTubeChannels, opts ...ServiceOption) *Service {
-	s := &Service{repo: repo, twitchUsers: twitchUsers, youTube: youTube}
+func NewService(repo *Repo, clock clock.Clock, twitchUsers TwitchUsers, youTube YouTubeChannels, opts ...ServiceOption) *Service {
+	s := &Service{repo: repo, clock: clock, twitchUsers: twitchUsers, youTube: youTube}
 	for _, opt := range opts {
 		opt(s)
 	}
@@ -333,23 +335,11 @@ func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest)
 	if err != nil {
 		return ManagedStream{}, err
 	}
-	channelBlocked, err := s.repo.IsChannelBlocked(ctx, details.Platform, blockKey(details))
-	if err != nil {
-		return ManagedStream{}, fmt.Errorf("check channel block: %w", err)
-	}
-	if channelBlocked {
-		return ManagedStream{}, ErrChannelBlocked
-	}
-
-	pending := StatusPending
+	var replaceID *uuid.UUID
 	if declined != nil {
-		submitted, err := s.repo.Replace(ctx, declined.ID, details, &pending)
-		if err != nil {
-			return ManagedStream{}, fmt.Errorf("resubmit %s channel %s: %w", req.Platform, details.Channel, err)
-		}
-		return submitted, nil
+		replaceID = &declined.ID
 	}
-	submitted, err := s.repo.Insert(ctx, uuid.New(), details, &userID, StatusPending)
+	submitted, err := s.repo.SaveSubmission(ctx, replaceID, details, userID, blockKey(details))
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("submit %s channel %s: %w", req.Platform, details.Channel, err)
 	}
@@ -359,6 +349,13 @@ func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest)
 // Withdraw lets a member take back a submission that is still pending or was declined;
 // once a channel is approved only an officer can remove it.
 func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID) error {
+	deleted, err := s.repo.DeleteUnapprovedOwnedBy(ctx, id, userID)
+	if err != nil {
+		return fmt.Errorf("withdraw stream %s: %w", id, err)
+	}
+	if deleted {
+		return nil
+	}
 	stream, err := s.repo.Get(ctx, id)
 	if err != nil {
 		return fmt.Errorf("load stream %s: %w", id, err)
@@ -366,16 +363,10 @@ func (s *Service) Withdraw(ctx context.Context, userID, id uuid.UUID) error {
 	if stream.OwnerID == nil || *stream.OwnerID != userID {
 		return ErrNotYours
 	}
-	if stream.Status == StatusApproved {
-		return ErrNotWithdrawable
-	}
-	if err := s.repo.Delete(ctx, id); err != nil {
-		return fmt.Errorf("withdraw stream %s: %w", id, err)
-	}
-	return nil
+	return ErrNotWithdrawable
 }
 
-func (s *Service) Resolve(ctx context.Context, id uuid.UUID, req ResolveRequest) (ManagedStream, error) {
+func (s *Service) Resolve(ctx context.Context, id uuid.UUID, reviewer uuid.UUID, req ResolveRequest) (ManagedStream, error) {
 	reason := strings.TrimSpace(req.Reason)
 	switch {
 	case req.Status != StatusApproved && req.Status != StatusDeclined:
@@ -394,7 +385,7 @@ func (s *Service) Resolve(ctx context.Context, id uuid.UUID, req ResolveRequest)
 	if stream.Status != StatusPending {
 		return ManagedStream{}, ErrNotPending
 	}
-	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason)
+	resolved, err := s.repo.SetStatus(ctx, id, req.Status, reason, &reviewer, s.clock.Now())
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("resolve stream %s: %w", id, err)
 	}
@@ -466,7 +457,7 @@ func (s *Service) BlockFromStream(ctx context.Context, officerID, id uuid.UUID, 
 		return Block{}, fmt.Errorf("load block target %s: %w", id, err)
 	}
 
-	block := NewBlock{ID: uuid.New(), Reason: reason, CreatedBy: officerID}
+	block := NewBlock{ID: uuid.New(), Reason: reason, CreatedBy: officerID, CreatedAt: s.clock.Now()}
 	switch req.Scope {
 	case scopeUser:
 		if target.OwnerID == nil {
@@ -505,7 +496,7 @@ func (s *Service) BlockChannel(ctx context.Context, officerID uuid.UUID, req Blo
 	if details.YouTubeHandle != nil {
 		label = *details.YouTubeHandle
 	}
-	created, err := s.repo.AddBlock(ctx, NewBlock{ID: uuid.New(), Platform: &details.Platform, ChannelKey: &key, ChannelLabel: label, Reason: reason, CreatedBy: officerID})
+	created, err := s.repo.AddBlock(ctx, NewBlock{ID: uuid.New(), Platform: &details.Platform, ChannelKey: &key, ChannelLabel: label, Reason: reason, CreatedBy: officerID, CreatedAt: s.clock.Now()})
 	if err != nil {
 		return Block{}, fmt.Errorf("block %s channel %s: %w", req.Platform, channel, err)
 	}
@@ -594,7 +585,7 @@ func (s *Service) VerifyTwitch(ctx context.Context, userID, id uuid.UUID, code s
 	if account.ID != target.ChannelKey {
 		return ManagedStream{}, ErrTwitchMismatch
 	}
-	approved, err := s.repo.SetStatus(ctx, id, StatusApproved, "")
+	approved, err := s.repo.SetStatus(ctx, id, StatusApproved, "", nil, s.clock.Now())
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("approve verified stream %s: %w", id, err)
 	}

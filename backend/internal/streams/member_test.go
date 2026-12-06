@@ -1,7 +1,6 @@
 package streams_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -159,7 +158,7 @@ func TestSubmitStream_ReturnsConflict_WhenAnotherChannelEntryAlreadyListsIt(t *t
 
 	// then I expect a 409
 	resp.RequireStatus(t, 409)
-	if got := string(resp.Body); got != `{"error":"that channel is already listed"}`+"\n" {
+	if got := string(resp.Body); got != `{"error":"that channel is already listed or waiting for review"}`+"\n" {
 		t.Errorf("unexpected body %q", got)
 	}
 }
@@ -273,130 +272,64 @@ func TestWithdrawStream_ReturnsForbidden_WhenTheChannelBelongsToSomeoneElse(t *t
 	}
 }
 
-func seedPendingSubmission(t *testing.T, db *sqlx.DB, srv *testutil.Server) {
-	t.Helper()
-	owner := srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
-	db.MustExec(`INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, status, owner_user_id)
-		VALUES ('`+emberfistID+`', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', 'pending', $1)`, owner.ID)
-	srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
-}
-
-func TestResolveStream_ApprovesTheSubmission_WhenOfficerApproves(t *testing.T) {
-	// given a pending submission
+func TestWithdrawStream_RemovesTheChannel_WhenItIsMineAndDeclined(t *testing.T) {
+	// given a declined channel of mine
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
-	seedPendingSubmission(t, db, srv)
+	me := srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	db.MustExec(`INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, status, decline_reason, owner_user_id)
+		VALUES ('`+emberfistID+`', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', 'declined', 'That is your alt', $1)`, me.ID)
 
-	// when I approve it
-	resp := srv.Patch(t, "/api/streams/"+emberfistID, map[string]any{"status": "approved"})
+	// when I withdraw it
+	resp := srv.Delete(t, "/api/me/streams/"+emberfistID)
 
-	// then I expect a 200 with the approved channel, now on the public list
-	resp.RequireStatus(t, 200)
-	var got memberStreamJSON
-	resp.DecodeJSON(t, &got)
-	want := memberStreamJSON{ID: emberfistID, StreamerName: "Emberfist", Platform: "twitch", Channel: "emberfist", ChannelURL: "https://twitch.tv/emberfist", Status: "approved", OwnerName: ptr("Ember")}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("unexpected response (-want +got):\n%s", diff)
-	}
-	var public []streamJSON
-	srv.Get(t, "/api/streams").DecodeJSON(t, &public)
-	var names []string
-	for _, s := range public {
-		names = append(names, s.StreamerName)
-	}
-	if diff := cmp.Diff([]string{"Emberfist"}, names); diff != "" {
-		t.Errorf("unexpected public streamers (-want +got):\n%s", diff)
+	// then I expect a 204 and no channels left
+	resp.RequireStatus(t, 204)
+	if rows := submittedStreams(t, db); len(rows) != 0 {
+		t.Errorf("expected no streams, got %+v", rows)
 	}
 }
 
-func TestResolveStream_DeclinesWithReason_WhenOfficerDeclines(t *testing.T) {
-	// given a pending submission
+func TestSubmitStream_CreatesPendingChannel_WhenTheSameChannelWasDeclinedForAnotherMember(t *testing.T) {
+	// given another member's declined submission of the Emberfist channel
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
-	seedPendingSubmission(t, db, srv)
+	srv.Twitch.AddUser(twitch.User{ID: "1001", Login: "emberfist"})
+	other := srv.LoginAs(t, "member-2", "Other", testutil.InDiscordServer())
+	db.MustExec(`INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id, status, decline_reason, owner_user_id)
+		VALUES ('`+moonveilID+`', 'Not Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', '1001', 'declined', 'Not your channel', $1)`, other.ID)
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
 
-	// when I decline it with a reason
-	resp := srv.Patch(t, "/api/streams/"+emberfistID, map[string]any{"status": "declined", "reason": " Please use your main channel "})
+	// when I submit my own channel
+	resp := srv.Post(t, "/api/me/streams", twitchSubmission("emberfist", "Emberfist"))
 
-	// then I expect the trimmed reason stored and the channel off the public list
-	resp.RequireStatus(t, 200)
-	wantStored := []submittedStream{{StreamerName: "Emberfist", TwitchLogin: ptr("emberfist"), Status: "declined", DeclineReason: "Please use your main channel", OwnerName: ptr("Ember")}}
+	// then I expect a 201 and my pending channel stored next to the declined one
+	resp.RequireStatus(t, 201)
+	wantStored := []submittedStream{
+		{StreamerName: "Emberfist", TwitchLogin: ptr("emberfist"), TwitchUserID: ptr("1001"), Status: "pending", OwnerName: ptr("Ember")},
+		{StreamerName: "Not Emberfist", TwitchLogin: ptr("emberfist"), TwitchUserID: ptr("1001"), Status: "declined", DeclineReason: "Not your channel", OwnerName: ptr("Other")},
+	}
 	if diff := cmp.Diff(wantStored, submittedStreams(t, db)); diff != "" {
 		t.Errorf("unexpected stored streams (-want +got):\n%s", diff)
 	}
-	if body := string(srv.Get(t, "/api/streams").Body); body != "[]\n" {
-		t.Errorf("expected nothing on the public list, got %q", body)
-	}
 }
 
-func TestResolveStream_ReturnsConflict_WhenTheSubmissionIsNotPending(t *testing.T) {
-	// given an already approved channel
+func TestSubmitStream_ClearsTheReviewStamp_WhenMemberResubmitsAfterADecline(t *testing.T) {
+	// given my Twitch submission was declined by an officer
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
-	seedPendingSubmission(t, db, srv)
-	db.MustExec(`UPDATE streams SET status = 'approved'`)
+	srv.Twitch.AddUser(twitch.User{ID: "1002", Login: "emberfist_main"})
+	officer := srv.LoginAs(t, "officer-1", "Officer", testutil.AsOfficer())
+	me := srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+	db.MustExec(`INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, status, decline_reason, owner_user_id, reviewed_by, reviewed_at)
+		VALUES ('`+emberfistID+`', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', 'declined', 'That is your alt', $1, $2, now())`, me.ID, officer.ID)
 
-	// when I decline it
-	resp := srv.Patch(t, "/api/streams/"+emberfistID, map[string]any{"status": "declined"})
+	// when I submit my main channel
+	resp := srv.Post(t, "/api/me/streams", twitchSubmission("emberfist_main", "Emberfist"))
 
-	// then I expect a 409
-	resp.RequireStatus(t, 409)
-}
-
-func TestResolveStream_ReturnsBadRequest_WhenInputIsInvalid(t *testing.T) {
-	cases := []struct {
-		name string
-		body map[string]any
-		want string
-	}{
-		{"the status is pending", map[string]any{"status": "pending"}, "status: must be approved or declined"},
-		{"the reason is too long", map[string]any{"status": "declined", "reason": strings.Repeat("x", 501)}, "reason: must be at most 500 characters"},
-	}
-	for _, tc := range cases {
-		t.Run("when "+tc.name, func(t *testing.T) {
-			// given a pending submission
-			db := testutil.DB(t)
-			srv := testutil.NewServer(t, db)
-			seedPendingSubmission(t, db, srv)
-
-			// when I resolve it with that input
-			resp := srv.Patch(t, "/api/streams/"+emberfistID, tc.body)
-
-			// then I expect a 400 naming the problem
-			resp.RequireStatus(t, 400)
-			if got, want := string(resp.Body), `{"error":"`+tc.want+`"}`+"\n"; got != want {
-				t.Errorf("unexpected body %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-func TestResolveStream_ReturnsForbidden_WhenMember(t *testing.T) {
-	// given a member
-	srv := testutil.NewServer(t, testutil.DB(t))
-	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
-
-	// when I approve a submission
-	resp := srv.Patch(t, "/api/streams/"+emberfistID, map[string]any{"status": "approved"})
-
-	// then I expect a 403
-	resp.RequireStatus(t, 403)
-}
-
-func TestCountPendingStreams_ReturnsTheNumberOfPendingSubmissions_WhenOfficer(t *testing.T) {
-	// given one pending submission and one approved channel
-	db := testutil.DB(t)
-	srv := testutil.NewServer(t, db)
-	seedPendingSubmission(t, db, srv)
-	db.MustExec(`INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, status)
-		VALUES ('` + moonveilID + `', 'Moonveil', '', 'https://twitch.tv/moonveil', 'moonveil', 'approved')`)
-
-	// when I ask how many are pending
-	resp := srv.Get(t, "/api/streams/pending-count")
-
-	// then I expect 1
-	resp.RequireStatus(t, 200)
-	if got := string(resp.Body); got != `{"pending":1}`+"\n" {
-		t.Errorf("unexpected body %q", got)
+	// then I expect the row to be pending with no reviewer or review time
+	resp.RequireStatus(t, 201)
+	if diff := cmp.Diff(reviewStamp{}, storedReviewStamp(t, db, emberfistID)); diff != "" {
+		t.Errorf("unexpected review stamp (-want +got):\n%s", diff)
 	}
 }
