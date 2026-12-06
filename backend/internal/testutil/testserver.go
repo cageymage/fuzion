@@ -288,11 +288,22 @@ func (s *Server) LoginAs(t *testing.T, discordID, username string, opts ...Login
 		t.Fatalf("insert user %q: %v", username, err)
 	}
 
-	token := "session-for-" + discordID
+	token := sessionTokenFor(discordID)
 	s.db.MustExec(`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)`,
 		token, user.ID, time.Now().Add(time.Hour))
 	s.SetCookie(t, &http.Cookie{Name: auth.SessionCookieName, Value: token, Path: "/"})
 	return user
+}
+
+// SwitchTo makes the client act as a user LoginAs created earlier in the test,
+// whose session is still in the database.
+func (s *Server) SwitchTo(t *testing.T, user auth.User) {
+	t.Helper()
+	s.SetCookie(t, &http.Cookie{Name: auth.SessionCookieName, Value: sessionTokenFor(user.DiscordID), Path: "/"})
+}
+
+func sessionTokenFor(discordID string) string {
+	return "session-for-" + discordID
 }
 
 // NewMiddlewareProbeServer wires only the real auth middleware chain behind

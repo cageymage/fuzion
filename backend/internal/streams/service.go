@@ -310,23 +310,11 @@ func (s *Service) Submit(ctx context.Context, userID uuid.UUID, req SaveRequest)
 	if err != nil {
 		return ManagedStream{}, err
 	}
-	channelBlocked, err := s.repo.IsChannelBlocked(ctx, details.Platform, blockKey(details))
-	if err != nil {
-		return ManagedStream{}, fmt.Errorf("check channel block: %w", err)
-	}
-	if channelBlocked {
-		return ManagedStream{}, ErrChannelBlocked
-	}
-
-	pending := StatusPending
+	var replaceID *uuid.UUID
 	if declined != nil {
-		submitted, err := s.repo.Replace(ctx, declined.ID, details, &pending)
-		if err != nil {
-			return ManagedStream{}, fmt.Errorf("resubmit %s channel %s: %w", req.Platform, details.Channel, err)
-		}
-		return submitted, nil
+		replaceID = &declined.ID
 	}
-	submitted, err := s.repo.Insert(ctx, uuid.New(), details, &userID, StatusPending)
+	submitted, err := s.repo.SaveSubmission(ctx, replaceID, details, userID, blockKey(details))
 	if err != nil {
 		return ManagedStream{}, fmt.Errorf("submit %s channel %s: %w", req.Platform, details.Channel, err)
 	}
@@ -444,7 +432,7 @@ func (s *Service) BlockFromStream(ctx context.Context, officerID, id uuid.UUID, 
 		return Block{}, fmt.Errorf("load block target %s: %w", id, err)
 	}
 
-	block := NewBlock{ID: uuid.New(), Reason: reason, CreatedBy: officerID}
+	block := NewBlock{ID: uuid.New(), Reason: reason, CreatedBy: officerID, CreatedAt: s.clock.Now()}
 	switch req.Scope {
 	case scopeUser:
 		if target.OwnerID == nil {
@@ -483,7 +471,7 @@ func (s *Service) BlockChannel(ctx context.Context, officerID uuid.UUID, req Blo
 	if details.YouTubeHandle != nil {
 		label = *details.YouTubeHandle
 	}
-	created, err := s.repo.AddBlock(ctx, NewBlock{ID: uuid.New(), Platform: &details.Platform, ChannelKey: &key, ChannelLabel: label, Reason: reason, CreatedBy: officerID})
+	created, err := s.repo.AddBlock(ctx, NewBlock{ID: uuid.New(), Platform: &details.Platform, ChannelKey: &key, ChannelLabel: label, Reason: reason, CreatedBy: officerID, CreatedAt: s.clock.Now()})
 	if err != nil {
 		return Block{}, fmt.Errorf("block %s channel %s: %w", req.Platform, channel, err)
 	}
