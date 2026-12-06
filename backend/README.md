@@ -54,7 +54,11 @@ npx dotenv -e .env -e .env.example -- go run -C backend ./cmd/sync twitch
 Before each run the job matches approved channels to their Twitch accounts: a
 row with a stored `twitch_user_id` follows a renamed login (the stored login and
 channel URL are updated), and a row without one gets its ID stored from the
-login. It then reads `streams.twitch_login`, marks those channels live or offline, and
+login. The same lookup supplies each channel's avatar. A row whose new account
+can't be stored (its new login is already on another row) keeps its old one and
+is counted as `Twitch account of N channels not stored` in the `sync_log` message;
+if the lookup itself fails, the message says accounts and avatars were not
+refreshed, and live status is still updated. It then reads `streams.twitch_login`, marks those channels live or offline, and
 writes a row to `sync_log` with the outcome. It asks Twitch for streams in any
 game: a guildie live in retail WoW (game id 18122) is `isLive`, one live in
 another game is `isLiveOtherGame` (never shown on the home page), and anyone
@@ -177,7 +181,7 @@ is no separate migrate step.
 | GET    | `/api/streams`      | every approved channel, live ones first, then offline by name; each has `title` (empty when offline), `isLive` (WoW) and `isLiveOtherGame` |
 | GET    | `/api/streams/live` | live approved streamers, most viewers first (`[]` when none); each has `title` |
 | GET    | `/api/streams/manage` | officer only: every channel by name, `{id, streamerName, platform: "twitch"\|"youtube", channel, handle, channelUrl, status: "pending"\|"approved"\|"declined", ownerName, declineReason}`; `channel` is the Twitch login or the YouTube channel ID, `handle` is the YouTube `@handle` (`null` when unknown) that `channelUrl` links to, and `ownerName` is the member who submitted it (`null` for officer-entered channels) |
-| POST   | `/api/streams` | officer only: `{platform, channel, streamerName}` adds an approved channel. A Twitch login is lowercased and looked up on Twitch, which stores its user ID and avatar; a YouTube value is a `UC...` channel ID or an `@handle`; either way it is looked up with `channels.list` (one quota unit) and stored as the channel ID together with its handle and avatar, so adding a YouTube channel needs `YOUTUBE_API_KEY`. 201 with the channel; 400 for invalid input; 409 when the channel is already listed; 422 when Twitch or YouTube does not know the channel; 502 when Twitch or YouTube cannot be reached or its credentials are not set |
+| POST   | `/api/streams` | officer only: `{platform, channel, streamerName}` adds an approved channel. A Twitch login is lowercased and looked up on Twitch, which stores its user ID and avatar; a YouTube value is a `UC...` channel ID or an `@handle`; either way it is looked up with `channels.list` (one quota unit) and stored as the channel ID together with its handle and avatar, so adding a YouTube channel needs `YOUTUBE_API_KEY`. 201 with the channel; 400 for invalid input; 409 when the channel is already listed or waiting for review; 422 when Twitch or YouTube does not know the channel; 502 when Twitch or YouTube cannot be reached or its credentials are not set |
 | PUT    | `/api/streams/{id}` | officer only: `{channel, streamerName}` renames the streamer or points the row at another channel on the same platform (the platform cannot change); a new channel clears the live state. 200 with the channel; 400, 409, 422 and 502 as for POST; 404 when unknown |
 | DELETE | `/api/streams/{id}` | officer only: removes the channel, 204; 404 when unknown |
 | GET    | `/api/me/streams` | login required: the caller's own channels, same fields as `/api/streams/manage` plus `ownerName` and `declineReason` (empty unless declined) |

@@ -555,3 +555,84 @@ func TestSyncTwitch_SkipsChannels_WhenTheyAreNotApproved(t *testing.T) {
 		t.Errorf("unexpected streams (-want +got):\n%s", diff)
 	}
 }
+
+func TestSyncTwitch_StillUpdatesLiveStatus_WhenARenamedAccountCannotBeStored(t *testing.T) {
+	// given Emberfist renamed to emberfist_tv, a login another row already holds
+	db := testutil.DB(t)
+	db.MustExec(`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id)
+		VALUES
+			('11111111-1111-1111-1111-111111111111', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', '1001'),
+			('22222222-2222-2222-2222-222222222222', 'Emberfist TV', '', 'https://twitch.tv/emberfist_tv', 'emberfist_tv', NULL)`)
+	cfg := fakeTwitch(t, http.StatusOK,
+		[]map[string]any{{"user_login": "emberfist_tv", "game_id": twitch.WorldOfWarcraftGameID, "game_name": "World of Warcraft", "title": "Raid night", "viewer_count": 80}},
+		[]map[string]any{{"id": "1001", "login": "emberfist_tv", "profile_image_url": "https://cdn.example/emberfist.png"}})
+
+	// when the Twitch sync runs
+	err := newSyncTwitch(db, cfg).Run(context.Background())
+
+	// then I expect both rows to keep their identity, the live one marked live, and an ok sync_log row naming the skipped rows
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	avatar := "https://cdn.example/emberfist.png"
+	wantStreams := []streamRow{
+		{Login: "emberfist", IsLive: false, ProfileImageURL: &avatar},
+		{Login: "emberfist_tv", IsLive: true, ViewerCount: 80, GameName: "World of Warcraft", Title: "Raid night", ThumbnailURL: ptr(""), ProfileImageURL: &avatar},
+	}
+	if diff := cmp.Diff(wantStreams, streamRows(t, db)); diff != "" {
+		t.Errorf("unexpected streams (-want +got):\n%s", diff)
+	}
+	wantIdentities := []identityRow{
+		{Login: "emberfist", TwitchUserID: ptr("1001"), ChannelURL: "https://twitch.tv/emberfist"},
+		{Login: "emberfist_tv", ChannelURL: "https://twitch.tv/emberfist_tv"},
+	}
+	if diff := cmp.Diff(wantIdentities, identityRows(t, db)); diff != "" {
+		t.Errorf("unexpected identities (-want +got):\n%s", diff)
+	}
+	wantLog := []syncLogRow{{Source: "twitch", Status: "ok", Message: "1 of 2 channels live; Twitch account of 2 channels not stored"}}
+	if diff := cmp.Diff(wantLog, syncLogRows(t, db)); diff != "" {
+		t.Errorf("unexpected sync_log (-want +got):\n%s", diff)
+	}
+}
+
+func TestSyncTwitch_StillUpdatesLiveStatus_WhenTheAccountLookupFails(t *testing.T) {
+	// given an offline channel and a Twitch whose users endpoint answers 503 while its streams endpoint reports the channel live
+	db := testutil.DB(t)
+	db.MustExec(`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', '1001')`)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /oauth2/token", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"access_token": "app-token"})
+	})
+	mux.HandleFunc("GET /helix/users", func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "twitch is down", http.StatusServiceUnavailable)
+	})
+	mux.HandleFunc("GET /helix/streams", func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(map[string]any{"data": []map[string]any{
+			{"user_login": "emberfist", "game_id": twitch.WorldOfWarcraftGameID, "game_name": "World of Warcraft", "title": "Raid night", "viewer_count": 80},
+		}})
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	cfg := twitch.Config{ClientID: "id", ClientSecret: "secret", BaseURL: srv.URL, AuthURL: srv.URL}
+
+	// when the Twitch sync runs
+	err := newSyncTwitch(db, cfg).Run(context.Background())
+
+	// then I expect the channel marked live and an ok sync_log row saying accounts were not refreshed
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	wantStreams := []streamRow{
+		{Login: "emberfist", IsLive: true, ViewerCount: 80, GameName: "World of Warcraft", Title: "Raid night", ThumbnailURL: ptr("")},
+	}
+	if diff := cmp.Diff(wantStreams, streamRows(t, db)); diff != "" {
+		t.Errorf("unexpected streams (-want +got):\n%s", diff)
+	}
+	wantLog := []syncLogRow{{Source: "twitch", Status: "ok", Message: "1 of 1 channels live; accounts and avatars not refreshed: ask twitch for accounts by id: fetch twitch users: GET /helix/users: unexpected status 503: twitch is down"}}
+	if diff := cmp.Diff(wantLog, syncLogRows(t, db)); diff != "" {
+		t.Errorf("unexpected sync_log (-want +got):\n%s", diff)
+	}
+}

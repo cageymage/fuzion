@@ -73,6 +73,7 @@ type ServerOption func(*serverOptions)
 
 type serverOptions struct {
 	youTubePlaylistID    string
+	twitchCredentials    bool
 	recruitingWebhook    bool
 	announcementsWebhook bool
 	rankRequestsWebhook  bool
@@ -146,10 +147,16 @@ func WithoutYouTubePlaylist() ServerOption {
 	return func(o *serverOptions) { o.youTubePlaylistID = "" }
 }
 
+// WithoutTwitchCredentials builds the server the way a deploy without
+// TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET runs: Twitch channels cannot be saved.
+func WithoutTwitchCredentials() ServerOption {
+	return func(o *serverOptions) { o.twitchCredentials = false }
+}
+
 func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	t.Helper()
 
-	options := serverOptions{youTubePlaylistID: YouTubePlaylistID, recruitingWebhook: true, announcementsWebhook: true, rankRequestsWebhook: true, turnstile: true, raidHelperWebhookKey: RaidHelperWebhookKey, discordGuildID: DiscordGuildID, submissionStorage: SubmissionStorageLimit, submissionSlots: submissions.DefaultUploadSlots}
+	options := serverOptions{youTubePlaylistID: YouTubePlaylistID, twitchCredentials: true, recruitingWebhook: true, announcementsWebhook: true, rankRequestsWebhook: true, turnstile: true, raidHelperWebhookKey: RaidHelperWebhookKey, discordGuildID: DiscordGuildID, submissionStorage: SubmissionStorageLimit, submissionSlots: submissions.DefaultUploadSlots}
 	for _, opt := range opts {
 		opt(&options)
 	}
@@ -179,7 +186,10 @@ func NewServer(t *testing.T, db *sqlx.DB, opts ...ServerOption) *Server {
 	}
 
 	fakeTwitch := NewFakeTwitch(t)
-	twitchUsers := twitch.NewLookup(fakeTwitch.Config(), fakeTwitch.Client())
+	var twitchUsers streams.TwitchUsers
+	if options.twitchCredentials {
+		twitchUsers = twitch.NewLookup(fakeTwitch.Config(), fakeTwitch.Client())
+	}
 
 	youTube := NewFakeYouTube(t)
 	youTubeClient := youtube.NewClient(youtube.Config{APIKey: YouTubeAPIKey, BaseURL: youTube.URL}, youTube.Client())
