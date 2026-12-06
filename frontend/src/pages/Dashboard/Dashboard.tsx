@@ -141,7 +141,7 @@ export function Dashboard() {
 
       {user.battlenetLinked && <MyCharacters />}
 
-      <MyStreams canSubmit={user.isGuildMember} />
+      <MyStreams canSubmit={user.isGuildMember} verification={searchParams.get('twitch')} />
 
       {user.isOfficer && <OfficerLinks />}
     </article>

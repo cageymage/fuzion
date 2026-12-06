@@ -30,6 +30,10 @@ func (h *Handler) Register(r chi.Router) {
 		member.Use(auth.RequireUser)
 		member.Get("/me/streams", h.listMine)
 		member.Delete("/me/streams/{id}", h.withdraw)
+		if h.service.VerificationEnabled() {
+			member.Get("/me/streams/{id}/twitch-verify", h.startTwitchVerification)
+			member.Get("/me/streams/twitch-callback", h.twitchVerificationCallback)
+		}
 	})
 	r.With(auth.RequireGuildMember).Post("/me/streams", h.submit)
 
@@ -187,6 +191,7 @@ func writeError(w http.ResponseWriter, r *http.Request, action string, err error
 		{ErrNoSubmitter, http.StatusConflict},
 		{ErrNoChannelID, http.StatusConflict},
 		{ErrBlockNotFound, http.StatusNotFound},
+		{ErrNotVerifiable, http.StatusConflict},
 	} {
 		if errors.Is(err, mapped.sentinel) {
 			if mapped.sentinel == ErrTwitchUnavailable || mapped.sentinel == ErrYouTubeUnavailable {
@@ -316,4 +321,59 @@ func (h *Handler) unblock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) startTwitchVerification(w http.ResponseWriter, r *http.Request) {
+	id, ok := parseID(w, r)
+	if !ok {
+		return
+	}
+	member, _ := auth.UserFrom(r.Context())
+	if err := h.service.CheckVerifiable(r.Context(), member.ID, id); err != nil {
+		writeError(w, r, "start twitch verification", err)
+		return
+	}
+	state, err := auth.StartOAuthState(w, r, id.String())
+	if err != nil {
+		slog.ErrorContext(r.Context(), "start twitch verification", "error", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "verification could not be started"})
+		return
+	}
+	http.Redirect(w, r, h.service.TwitchVerificationURL(state), http.StatusFound)
+}
+
+func (h *Handler) twitchVerificationCallback(w http.ResponseWriter, r *http.Request) {
+	detail, ok := auth.FinishOAuthState(w, r)
+	id, parseErr := uuid.Parse(detail)
+	if !ok || parseErr != nil {
+		slog.WarnContext(r.Context(), "twitch verification state missing or differs from cookie", "host", r.Host)
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "verification state mismatch"})
+		return
+	}
+
+	// The member pressed Cancel on Twitch's consent screen.
+	if r.URL.Query().Get("error") != "" {
+		http.Redirect(w, r, "/dashboard", http.StatusFound)
+		return
+	}
+
+	member, _ := auth.UserFrom(r.Context())
+	_, err := h.service.VerifyTwitch(r.Context(), member.ID, id, r.URL.Query().Get("code"))
+	outcomes := []struct {
+		sentinel error
+		outcome  string
+	}{
+		{nil, "verified"},
+		{ErrTwitchMismatch, "mismatch"},
+		{ErrNotPending, "not-pending"},
+		{ErrSubmitterBlocked, "blocked"},
+		{ErrChannelBlocked, "channel-blocked"},
+	}
+	for _, o := range outcomes {
+		if (o.sentinel == nil && err == nil) || (o.sentinel != nil && errors.Is(err, o.sentinel)) {
+			http.Redirect(w, r, "/dashboard?twitch="+o.outcome, http.StatusFound)
+			return
+		}
+	}
+	writeError(w, r, "verify twitch channel", err)
 }

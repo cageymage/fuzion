@@ -204,6 +204,9 @@ type ManagedStream struct {
 	OwnerID       *uuid.UUID `db:"owner_user_id"  json:"-"`
 	OwnerName     *string    `db:"owner_name"     json:"ownerName"`
 	DeclineReason string     `db:"decline_reason" json:"declineReason"`
+	// CanVerify is set only on a member's own list: the channel is a pending Twitch
+	// channel and verification is configured.
+	CanVerify bool `db:"-" json:"canVerify"`
 }
 
 // ChannelDetails is everything stored about a channel an officer enters. TwitchUserID
@@ -371,6 +374,35 @@ func (r *Repo) SetStatus(ctx context.Context, id uuid.UUID, status, declineReaso
 		return ManagedStream{}, ErrNotPending
 	}
 	return r.Get(ctx, id)
+}
+
+// ApproveVerified approves a pending channel only while it is still stored with the
+// Twitch account that signed in. An officer can change the channel while the member
+// is on Twitch, and the approval must not carry over to a channel nobody proved.
+func (r *Repo) ApproveVerified(ctx context.Context, id uuid.UUID, twitchUserID string, reviewedAt time.Time) (ManagedStream, error) {
+	const query = `
+		UPDATE streams SET status = 'approved', decline_reason = '', reviewed_by = NULL, reviewed_at = $3
+		WHERE id = $1 AND status = 'pending' AND twitch_user_id = $2`
+
+	res, err := r.db.ExecContext(ctx, query, id, twitchUserID, reviewedAt)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("approve verified stream: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("count affected rows: %w", err)
+	}
+	if n == 1 {
+		return r.Get(ctx, id)
+	}
+	current, err := r.Get(ctx, id)
+	if err != nil {
+		return ManagedStream{}, err
+	}
+	if current.Status != StatusPending {
+		return ManagedStream{}, ErrNotPending
+	}
+	return ManagedStream{}, ErrTwitchMismatch
 }
 
 func (r *Repo) Delete(ctx context.Context, id uuid.UUID) error {
@@ -577,6 +609,10 @@ func (r *Repo) DeleteBlock(ctx context.Context, id uuid.UUID) error {
 
 func (r *Repo) IsUserBlocked(ctx context.Context, userID uuid.UUID) (bool, error) {
 	return isUserBlocked(ctx, r.db, userID)
+}
+
+func (r *Repo) IsChannelBlocked(ctx context.Context, platform, channelKey string) (bool, error) {
+	return isChannelBlocked(ctx, r.db, platform, channelKey)
 }
 
 func isUserBlocked(ctx context.Context, q sqlx.QueryerContext, userID uuid.UUID) (bool, error) {

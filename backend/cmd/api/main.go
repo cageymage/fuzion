@@ -107,13 +107,20 @@ func run() error {
 
 	// Assign only when set: a typed-nil *twitch.Lookup in the interface would not read as disabled.
 	var twitchUsers streams.TwitchUsers
+	var twitchOwnership streams.TwitchOwnership
 	if cfg.twitch.configured() {
-		twitchUsers = twitch.NewLookup(twitch.Config{
+		twitchConfig := twitch.Config{
 			ClientID:     cfg.twitch.clientID,
 			ClientSecret: cfg.twitch.clientSecret,
 			BaseURL:      twitch.APIBaseURL,
 			AuthURL:      twitch.AuthBaseURL,
-		}, &http.Client{Timeout: 10 * time.Second})
+		}
+		twitchUsers = twitch.NewLookup(twitchConfig, &http.Client{Timeout: 10 * time.Second})
+		if cfg.twitch.verificationEnabled() {
+			twitchOwnership = twitch.NewOwnership(twitchConfig, cfg.twitch.redirectURL, &http.Client{Timeout: 10 * time.Second})
+		} else {
+			slog.Info("Twitch verification disabled: TWITCH_REDIRECT_URL is not set")
+		}
 	} else {
 		slog.Info("adding Twitch channels disabled: TWITCH_CLIENT_ID and TWITCH_CLIENT_SECRET are not both set")
 	}
@@ -166,7 +173,7 @@ func run() error {
 		Raids:          raids.NewHandler(raids.NewService(raids.NewRepo(db))),
 		RankRequests:   rankrequests.NewHandler(rankrequests.NewService(rankrequests.NewRepo(db), clock.System{}, rankRequests, cfg.siteBaseURL)),
 		Roster:         roster.NewHandler(roster.NewService(roster.NewRepo(db))),
-		Streams:        streams.NewHandler(streams.NewService(streams.NewRepo(db), clock.System{}, twitchUsers, youTube), streams.NewSuggestedVideos(youTube, playlistID, clock.System{})),
+		Streams:        streams.NewHandler(streams.NewService(streams.NewRepo(db), clock.System{}, twitchUsers, youTube, twitchOwnership), streams.NewSuggestedVideos(youTube, playlistID, clock.System{})),
 		Submissions:    submissions.NewHandler(submissions.NewService(submissions.NewRepo(db), clock.System{}, cfg.submissions.enabled, cfg.submissions.storageLimitBytes), submissions.DefaultUploadSlots),
 		Surveys:        surveys.NewHandler(surveys.NewService(surveys.NewRepo(db), clock.System{})),
 		AllowedOrigins: cfg.allowedOrigins,

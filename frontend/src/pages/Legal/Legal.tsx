@@ -62,7 +62,10 @@ export function Legal() {
             submit it and keep its Twitch user ID or YouTube handle and avatar. Officers can see
             every submission. Once approved, the display name, avatar and channel link are shown
             publicly on the Streams page and the home page. You can withdraw a pending or declined
-            submission yourself, and ask an officer to remove an approved one. Officers can also
+            submission yourself, and ask an officer to remove an approved one. If Twitch verification
+            is on, you can sign in on Twitch to prove a Twitch channel is yours and skip the review;
+            we use the Twitch account ID from that sign-in only to compare it with the channel and
+            keep nothing else from it. Officers can also
             block a member or a channel from submitting, and we keep that block with the officer&apos;s
             optional reason until an officer lifts it.
           </li>

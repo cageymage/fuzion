@@ -901,6 +901,73 @@ describe('Dashboard', () => {
     expect(withdrawn).toBe(true)
   })
 
+  it('should offer verification with Twitch when a pending Twitch channel can be verified', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () => HttpResponse.json([myStream({ canVerify: true })])),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const item = await screen.findByRole('listitem', { name: 'Twitch channel Thundermane' })
+    expect(within(item).getByRole('link', { name: 'Verify with Twitch' })).toHaveAttribute(
+      'href',
+      '/api/me/streams/my-stream-1/twitch-verify',
+    )
+  })
+
+  it('should not offer verification with Twitch when the channel cannot be verified', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)),
+      http.get('/api/me/streams', () => HttpResponse.json([myStream({})])),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    await screen.findByRole('listitem', { name: 'Twitch channel Thundermane' })
+    expect(screen.queryByRole('link', { name: 'Verify with Twitch' })).not.toBeInTheDocument()
+  })
+
+  it('should say the channel is approved when the callback redirects with twitch=verified', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard?twitch=verified')
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Your Twitch account matches the channel, so it is approved and shows on the Streams page.',
+    )
+  })
+
+  it('should say the channel is still waiting for review when the callback redirects with twitch=mismatch', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard?twitch=mismatch')
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'does not own that channel. It is still waiting for an officer to review it.',
+    )
+  })
+
+  it('should say I cannot submit channels when the callback redirects with twitch=blocked', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard?twitch=blocked')
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'You cannot submit channels, so the channel was not approved.',
+    )
+  })
+
+  it('should say the channel cannot be submitted when the callback redirects with twitch=channel-blocked', async () => {
+    server.use(http.get('/api/auth/me', () => HttpResponse.json(unlinkedMember)))
+
+    renderWithProviders(<Dashboard />, '/dashboard?twitch=channel-blocked')
+
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'That channel cannot be submitted, so it was not approved.',
+    )
+  })
+
   it('should delete the submission when I remove a declined channel', async () => {
     const user = userEvent.setup()
     let removed = false

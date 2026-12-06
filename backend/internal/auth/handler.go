@@ -177,21 +177,17 @@ func (h *Handler) me(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) battleNetLink(w http.ResponseWriter, r *http.Request) {
-	state, err := newState()
+	state, err := StartOAuthState(w, r, "")
 	if err != nil {
 		slog.ErrorContext(r.Context(), "generate oauth state", "error", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "linking could not be started"})
 		return
 	}
-	http.SetCookie(w, stateCookie(r, state))
 	http.Redirect(w, r, h.service.BattleNetAuthURL(state), http.StatusFound)
 }
 
 func (h *Handler) battleNetCallback(w http.ResponseWriter, r *http.Request) {
-	http.SetCookie(w, expiredCookie(r, stateCookieName))
-
-	cookie, err := r.Cookie(stateCookieName)
-	if err != nil || subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(r.URL.Query().Get("state"))) != 1 {
+	if _, ok := FinishOAuthState(w, r); !ok {
 		slog.WarnContext(r.Context(), "battle.net callback state missing or differs from cookie", "host", r.Host)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "link state mismatch"})
 		return
