@@ -1,0 +1,41 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { ApiError } from '../../api/client'
+import { createStream, deleteStream, fetchManagedStreams, managedStreamsQueryKey, updateStream } from '../../api/streams'
+import type { StreamChannelInput } from '../../types/streams'
+
+function isAccessDenied(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403)
+}
+
+export function useManagedStreams() {
+  return useQuery({
+    queryKey: managedStreamsQueryKey,
+    queryFn: fetchManagedStreams,
+    // Retrying a 401 or 403 only delays the not-authorized message for someone following the Discord link.
+    retry: (failureCount, error) => !isAccessDenied(error) && failureCount < 1,
+  })
+}
+
+// Every public stream list sits under ['streams'], so one invalidation refreshes the officer list too.
+function useRefreshStreams() {
+  const queryClient = useQueryClient()
+  return () => queryClient.invalidateQueries({ queryKey: ['streams'] })
+}
+
+export function useCreateStream() {
+  const refresh = useRefreshStreams()
+  return useMutation({ mutationFn: (input: StreamChannelInput) => createStream(input), onSuccess: refresh })
+}
+
+export function useUpdateStream() {
+  const refresh = useRefreshStreams()
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string; channel: string; streamerName: string }) => updateStream(id, input),
+    onSuccess: refresh,
+  })
+}
+
+export function useDeleteStream() {
+  const refresh = useRefreshStreams()
+  return useMutation({ mutationFn: (id: string) => deleteStream(id), onSuccess: refresh })
+}

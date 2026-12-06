@@ -246,7 +246,9 @@ First-time setup:
 5. Set `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` on `fuzion-sync-twitch`
    (from a Confidential app at dev.twitch.tv/console). Until both are set,
    each run logs that it skipped and exits 0. Once they are, every run
-   writes a row to `sync_log`.
+   writes a row to `sync_log`. Set the same two values on `fuzion-api` too:
+   officers add Twitch channels at `/officer/streams`, and the API checks each
+   login against Twitch when it is saved.
 6. `fuzion-sync-blizzard-roster` ships switched off (`SYNC_BLIZZARD_ROSTER_ENABLED`
    is `false`). To turn it on, set the Blizzard credentials, `BLIZZARD_NAMESPACE`,
    and `GUILD_NAME_SLUG`, then flip the flag to `true`. Check

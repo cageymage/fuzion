@@ -22,7 +22,9 @@ type YouTubeVideo struct {
 
 // YouTubeChannel is a channel the fake knows, with its uploads newest first.
 type YouTubeChannel struct {
-	ID        string
+	ID string
+	// Handle is the channel's @handle, matched case-insensitively.
+	Handle    string
 	AvatarURL string
 	Uploads   []YouTubeUpload
 }
@@ -221,6 +223,19 @@ func (f *FakeYouTube) channelsList(w http.ResponseWriter, r *http.Request) {
 	if f.rejected(w, r) {
 		return
 	}
+	if handle := r.URL.Query().Get("forHandle"); handle != "" {
+		items := []map[string]any{}
+		for _, channel := range f.channels {
+			if channel.Handle != "" && strings.EqualFold(channel.Handle, handle) {
+				items = append(items, map[string]any{
+					"id":      channel.ID,
+					"snippet": map[string]any{"customUrl": channel.Handle, "thumbnails": map[string]any{"medium": map[string]any{"url": channel.AvatarURL}}},
+				})
+			}
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": items})
+		return
+	}
 	ids := strings.Split(r.URL.Query().Get("id"), ",")
 	if len(ids) > 50 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"code": 400, "message": "too many ids"}})
@@ -232,7 +247,7 @@ func (f *FakeYouTube) channelsList(w http.ResponseWriter, r *http.Request) {
 			if channel.ID == id {
 				items = append(items, map[string]any{
 					"id":      channel.ID,
-					"snippet": map[string]any{"thumbnails": map[string]any{"medium": map[string]any{"url": channel.AvatarURL}}},
+					"snippet": map[string]any{"customUrl": channel.Handle, "thumbnails": map[string]any{"medium": map[string]any{"url": channel.AvatarURL}}},
 				})
 			}
 		}

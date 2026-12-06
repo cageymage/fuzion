@@ -23,3 +23,21 @@ export const streamPlatformNames: Record<StreamPlatform, string> = {
   twitch: 'Twitch',
   youtube: 'YouTube',
 }
+
+export type StreamStatus = 'pending' | 'approved' | 'declined'
+
+export interface ManagedStream {
+  id: string
+  streamerName: string
+  platform: StreamPlatform
+  channel: string
+  handle: string | null
+  channelUrl: string
+  status: StreamStatus
+}
+
+export interface StreamChannelInput {
+  platform: StreamPlatform
+  channel: string
+  streamerName: string
+}

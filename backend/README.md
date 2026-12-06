@@ -30,8 +30,8 @@ Environment:
 | `DISCORD_GUILD_ID`      | optional | the guild Discord server's ID (Developer Mode, right-click the server, Copy Server ID). When set, login also asks for the `guilds` scope and records whether the user is in that server. Only users in the server count as guild members (`isGuildMember` on `/api/auth/me`), and only guild members can answer surveys; responses also carry the flag for officers. It is read at login and kept on the account, so it is as old as the person's last login (up to 30 days for someone who stays logged in; logging out and in refreshes it). Without it every logged-in user counts as a guild member, the stored flag is false for everyone, and the officer "only people in our Discord server" filter hides every response |
 | `DISCORD_RANK_REQUESTS_WEBHOOK_URL` | optional | a Discord channel webhook URL (Edit Channel > Integrations > Webhooks) that gets an embed for each new rank change request, linking to `/officer/rank-requests`; treat it as a secret. Without it officers are not pinged and the API logs that at startup. When set, `SITE_BASE_URL` is required |
 | `RAID_HELPER_WEBHOOK_SECRET` | optional | Raid-Helper's webhook key from `/webhooks show`; without it `POST /api/webhooks/raid-helper` is not registered (404) |
-| `TWITCH_CLIENT_ID`      | optional | `cmd/sync` only; from a dev.twitch.tv app. The Twitch job skips itself unless both are set |
-| `TWITCH_CLIENT_SECRET`  | optional | same place; never commit it        |
+| `TWITCH_CLIENT_ID`      | optional | from a dev.twitch.tv app. The API uses it to check a Twitch login when an officer adds or changes a channel (without both values those requests get a 502), and `cmd/sync twitch` skips itself unless both are set |
+| `TWITCH_CLIENT_SECRET`  | optional | same place, on both the API and the sync job; never commit it |
 | `YOUTUBE_API_KEY`       | optional | YouTube Data API v3 key. The API uses it for the suggested video; `cmd/sync youtube` skips itself without it |
 | `SYNC_BLIZZARD_ROSTER_ENABLED` | `false` | `cmd/sync` only; the Blizzard roster job does nothing unless this is `true` |
 | `BLIZZARD_CLIENT_ID`    | when enabled | from a develop.battle.net client |
@@ -51,7 +51,10 @@ once so migrations are applied:
 npx dotenv -e .env -e .env.example -- go run -C backend ./cmd/sync twitch
 ```
 
-The job reads `streams.twitch_login`, marks those channels live or offline, and
+Before each run the job matches approved channels to their Twitch accounts: a
+row with a stored `twitch_user_id` follows a renamed login (the stored login and
+channel URL are updated), and a row without one gets its ID stored from the
+login. It then reads `streams.twitch_login`, marks those channels live or offline, and
 writes a row to `sync_log` with the outcome. It asks Twitch for streams in any
 game: a guildie live in retail WoW (game id 18122) is `isLive`, one live in
 another game is `isLiveOtherGame` (never shown on the home page), and anyone
@@ -69,7 +72,7 @@ with no uploads playlist is skipped. Each run costs about one quota unit per
 channel plus two; quota errors (`quotaExceeded`) land in `sync_log` like any
 other failure.
 
-To try it locally, add a row for a channel that is live now:
+To try it locally, add a channel that is live now at `/officer/streams`, or insert a row:
 
 ```
 INSERT INTO streams (streamer_name, game_name, channel_url, youtube_channel_id)
@@ -171,8 +174,12 @@ is no separate migrate step.
 | GET    | `/api/news`         | one page of news posts as HAL: `{total, _links: {self, first, last, prev?, next?}, _embedded: {news: [...]}}`, newest first (`news` is `[]` when none); `?limit=` 1 to 50 (default 10), `?offset=` 0 or more (default 0), `?category=raid-progress\|recruitment\|guild-news`, else 400; `total` counts the category matches, ignoring limit and offset; links keep the filters and leave out defaults (`offset=0` never appears, `limit` only when you sent it) |
 | GET    | `/api/raids/next`   | soonest upcoming raid, or `null` when none scheduled |
 | POST   | `/api/webhooks/raid-helper` | Raid-Helper only: needs `Authorization: <webhook key>`, else 401. `X-Raidhelper-Event: webhookeventcreate\|webhookeventupdate` upserts the raid by event id, `webhookeventdelete` tombstones it; any other type is a 200 that writes nothing. 400 when the body has no `id` or `startTime` |
-| GET    | `/api/streams`      | every channel, live ones first, then offline by name; each has `title` (empty when offline), `isLive` (WoW) and `isLiveOtherGame` |
-| GET    | `/api/streams/live` | live streamers, most viewers first (`[]` when none); each has `title` |
+| GET    | `/api/streams`      | every approved channel, live ones first, then offline by name; each has `title` (empty when offline), `isLive` (WoW) and `isLiveOtherGame` |
+| GET    | `/api/streams/live` | live approved streamers, most viewers first (`[]` when none); each has `title` |
+| GET    | `/api/streams/manage` | officer only: every channel by name, `{id, streamerName, platform: "twitch"|"youtube", channel, handle, channelUrl, status: "pending"|"approved"|"declined"}`; `channel` is the Twitch login or the YouTube channel ID, and `handle` is the YouTube `@handle` (`null` when unknown), which `channelUrl` links to\|"youtube", channel, channelUrl, status: "pending"\|"approved"\|"declined"}`; `channel` is the Twitch login or the YouTube channel ID |
+| POST   | `/api/streams` | officer only: `{platform, channel, streamerName}` adds an approved channel. A Twitch login is lowercased and looked up on Twitch, which stores its user ID and avatar; a YouTube value is a `UC...` channel ID or an `@handle`; either way it is looked up with `channels.list` (one quota unit) and stored as the channel ID together with its handle and avatar, so adding a YouTube channel needs `YOUTUBE_API_KEY`. 201 with the channel; 400 for invalid input; 409 when the channel is already listed; 422 when Twitch or YouTube does not know the channel; 502 when Twitch or YouTube cannot be reached or its credentials are not set |
+| PUT    | `/api/streams/{id}` | officer only: `{channel, streamerName}` renames the streamer or points the row at another channel on the same platform (the platform cannot change); a new channel clears the live state. 200 with the channel; 400, 409, 422 and 502 as for POST; 404 when unknown |
+| DELETE | `/api/streams/{id}` | officer only: removes the channel, 204; 404 when unknown |
 | GET    | `/api/applications`  | officer only: applications newest first, `?status=pending\|accepted\|declined` optional (400 on unknown) |
 | GET    | `/api/applications/{id}` | officer only: one application in full; 400 for a non-UUID id, 404 when unknown |
 | PATCH  | `/api/applications/{id}` | officer only: `{status: "accepted"\|"declined", reviewNote?}`; stamps `reviewedBy` and `reviewedAt`, re-reviewing overwrites |

@@ -169,8 +169,8 @@ func TestSyncTwitch_FlipsIsLiveAndWritesOkSyncLog_WhenTwitchReturnsLiveChannel(t
 		"viewer_count":  1240,
 		"thumbnail_url": "https://cdn.example/thumb-{width}x{height}.jpg",
 	}}, []map[string]any{
-		{"login": "thundermane", "profile_image_url": "https://cdn.example/thundermane-avatar.png"},
-		{"login": "moonveil", "profile_image_url": "https://cdn.example/moonveil-avatar.png"},
+		{"id": "1001", "login": "thundermane", "profile_image_url": "https://cdn.example/thundermane-avatar.png"},
+		{"id": "1002", "login": "moonveil", "profile_image_url": "https://cdn.example/moonveil-avatar.png"},
 	})
 
 	// when the Twitch sync runs
@@ -475,5 +475,83 @@ func TestSyncYouTube_WritesErrorSyncLogNamingQuota_WhenQuotaIsExceeded(t *testin
 	rows := syncLogRows(t, db)
 	if len(rows) != 1 || rows[0].Status != "error" || !strings.Contains(rows[0].Message, "quotaExceeded") {
 		t.Errorf("expected one error sync_log row mentioning quotaExceeded, got %+v", rows)
+	}
+}
+
+type identityRow struct {
+	Login        string  `db:"twitch_login"`
+	TwitchUserID *string `db:"twitch_user_id"`
+	ChannelURL   string  `db:"channel_url"`
+}
+
+func identityRows(t *testing.T, db *sqlx.DB) []identityRow {
+	t.Helper()
+	var rows []identityRow
+	if err := db.Select(&rows, `SELECT twitch_login, twitch_user_id, channel_url FROM streams ORDER BY twitch_login`); err != nil {
+		t.Fatalf("select streams: %v", err)
+	}
+	return rows
+}
+
+func TestSyncTwitch_FollowsTheNewLogin_WhenTheAccountWasRenamed(t *testing.T) {
+	// given a channel stored under its old login and Twitch reporting the same account ID under a new one
+	db := testutil.DB(t)
+	db.MustExec(`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, twitch_user_id)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', '1001')`)
+	cfg := fakeTwitch(t, http.StatusOK, nil, []map[string]any{{"id": "1001", "login": "emberfist_tv", "profile_image_url": ""}})
+
+	// when the Twitch sync runs
+	err := newSyncTwitch(db, cfg).Run(context.Background())
+
+	// then I expect the stored login and channel URL to follow the rename
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := []identityRow{{Login: "emberfist_tv", TwitchUserID: ptr("1001"), ChannelURL: "https://twitch.tv/emberfist_tv"}}
+	if diff := cmp.Diff(want, identityRows(t, db)); diff != "" {
+		t.Errorf("unexpected streams (-want +got):\n%s", diff)
+	}
+}
+
+func TestSyncTwitch_StoresTheUserId_WhenTheChannelHasNone(t *testing.T) {
+	// given a hand-entered channel with no Twitch user ID
+	db := testutil.DB(t)
+	db.MustExec(`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist')`)
+	cfg := fakeTwitch(t, http.StatusOK, nil, []map[string]any{{"id": "1001", "login": "emberfist", "profile_image_url": ""}})
+
+	// when the Twitch sync runs
+	err := newSyncTwitch(db, cfg).Run(context.Background())
+
+	// then I expect the user ID to be stored and the login left alone
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := []identityRow{{Login: "emberfist", TwitchUserID: ptr("1001"), ChannelURL: "https://twitch.tv/emberfist"}}
+	if diff := cmp.Diff(want, identityRows(t, db)); diff != "" {
+		t.Errorf("unexpected streams (-want +got):\n%s", diff)
+	}
+}
+
+func TestSyncTwitch_SkipsChannels_WhenTheyAreNotApproved(t *testing.T) {
+	// given a pending channel with no user ID
+	db := testutil.DB(t)
+	db.MustExec(`
+		INSERT INTO streams (id, streamer_name, game_name, channel_url, twitch_login, status)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Emberfist', '', 'https://twitch.tv/emberfist', 'emberfist', 'pending')`)
+	cfg := fakeTwitch(t, http.StatusOK, nil, []map[string]any{{"id": "1001", "login": "emberfist", "profile_image_url": ""}})
+
+	// when the Twitch sync runs
+	err := newSyncTwitch(db, cfg).Run(context.Background())
+
+	// then I expect the channel to be left untouched
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	want := []identityRow{{Login: "emberfist", ChannelURL: "https://twitch.tv/emberfist"}}
+	if diff := cmp.Diff(want, identityRows(t, db)); diff != "" {
+		t.Errorf("unexpected streams (-want +got):\n%s", diff)
 	}
 }

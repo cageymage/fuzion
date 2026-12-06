@@ -7,7 +7,7 @@ import type { ProfessionEntry, Recipe } from '../types/professions'
 import type { RankRequest } from '../types/rankRequests'
 import type { Character, UpdateMyCharacterRequest } from '../types/roster'
 import type { Submission } from '../types/submissions'
-import type { Stream } from '../types/streams'
+import type { ManagedStream, Stream, StreamChannelInput } from '../types/streams'
 import type { OfficerSurveyResponse, Survey, SurveyResults } from '../types/surveys'
 
 const newsPosts: NewsPost[] = [
@@ -231,6 +231,27 @@ const myCharacters: Character[] = [
     gender: null,
     createdAt: '2026-10-01T12:00:00Z',
     professions: [],
+  },
+]
+
+export const managedStreams: ManagedStream[] = [
+  {
+    id: 'stream-1',
+    streamerName: 'Thundermane',
+    platform: 'twitch',
+    channel: 'thundermane',
+    handle: null,
+    channelUrl: 'https://twitch.tv/thundermane',
+    status: 'approved',
+  },
+  {
+    id: 'stream-2',
+    streamerName: 'Moonveil',
+    platform: 'youtube',
+    channel: 'UCaaaaaaaaaaaaaaaaaaaaaa',
+    handle: '@moonveil',
+    channelUrl: 'https://www.youtube.com/@moonveil',
+    status: 'approved',
   },
 ]
 
@@ -731,6 +752,16 @@ export const handlers = [
   http.delete('/api/roster/:id', () => new HttpResponse(null, { status: 204 })),
   http.get('/api/streams', () => HttpResponse.json(allStreams)),
   http.get('/api/streams/live', () => HttpResponse.json(liveStreams)),
+  http.get('/api/streams/manage', () => HttpResponse.json(managedStreams)),
+  http.post('/api/streams', async ({ request }) => {
+    const body = (await request.json()) as StreamChannelInput
+    return HttpResponse.json(
+      { id: 'stream-new', streamerName: body.streamerName, platform: body.platform, channel: body.channel, channelUrl: '', status: 'approved' },
+      { status: 201 },
+    )
+  }),
+  http.put('/api/streams/:id', () => HttpResponse.json(managedStreams[0])),
+  http.delete('/api/streams/:id', () => new HttpResponse(null, { status: 204 })),
   http.get('/api/streams/suggested-video', () =>
     HttpResponse.json({ id: 'vid-1', title: 'Queen Ansurek kill' }),
   ),

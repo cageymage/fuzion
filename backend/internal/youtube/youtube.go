@@ -296,3 +296,46 @@ func urlErrorCause(err error) error {
 	}
 	return err
 }
+
+// Channel is a YouTube channel looked up by ID or @handle. Handle is empty for a
+// channel that has not claimed one.
+type Channel struct {
+	ID        string
+	Handle    string
+	AvatarURL string
+}
+
+// ChannelByHandle resolves an @handle to its channel; found is false when YouTube
+// knows no such handle. It costs one quota unit.
+func (c *Client) ChannelByHandle(ctx context.Context, handle string) (Channel, bool, error) {
+	return c.lookupChannel(ctx, "forHandle", handle)
+}
+
+// ChannelByID is ChannelByHandle for a channel ID.
+func (c *Client) ChannelByID(ctx context.Context, channelID string) (Channel, bool, error) {
+	return c.lookupChannel(ctx, "id", channelID)
+}
+
+func (c *Client) lookupChannel(ctx context.Context, param, value string) (Channel, bool, error) {
+	q := url.Values{}
+	q.Set("part", "snippet")
+	q.Set(param, value)
+
+	var body struct {
+		Items []struct {
+			ID      string `json:"id"`
+			Snippet struct {
+				CustomURL  string     `json:"customUrl"`
+				Thumbnails thumbnails `json:"thumbnails"`
+			} `json:"snippet"`
+		} `json:"items"`
+	}
+	if err := c.get(ctx, "/youtube/v3/channels", q, &body); err != nil {
+		return Channel{}, false, fmt.Errorf("fetch youtube channel: %w", err)
+	}
+	if len(body.Items) == 0 {
+		return Channel{}, false, nil
+	}
+	item := body.Items[0]
+	return Channel{ID: item.ID, Handle: item.Snippet.CustomURL, AvatarURL: item.Snippet.Thumbnails.Medium.URL}, true, nil
+}

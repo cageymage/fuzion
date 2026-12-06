@@ -74,50 +74,84 @@ func (c *Client) LiveStreams(ctx context.Context, logins []string) ([]LiveStream
 	return live, nil
 }
 
+// User is a Twitch account. The ID stays the same when the login is renamed.
+type User struct {
+	ID              string
+	Login           string
+	ProfileImageURL string
+}
+
+// Users returns the accounts Twitch knows for the given logins, in no particular
+// order; logins Twitch does not know are absent.
+func (c *Client) Users(ctx context.Context, logins []string) ([]User, error) {
+	return c.lookupUsers(ctx, "login", logins)
+}
+
+// UsersByID is Users for account IDs, which survive a login rename.
+func (c *Client) UsersByID(ctx context.Context, ids []string) ([]User, error) {
+	return c.lookupUsers(ctx, "id", ids)
+}
+
 // Avatars returns each known user's profile image URL keyed by lowercase login;
 // logins Twitch does not know are absent.
 func (c *Client) Avatars(ctx context.Context, logins []string) (map[string]string, error) {
+	users, err := c.Users(ctx, logins)
+	if err != nil {
+		return nil, err
+	}
+	avatars := make(map[string]string, len(users))
+	for _, u := range users {
+		avatars[u.Login] = u.ProfileImageURL
+	}
+	return avatars, nil
+}
+
+func (c *Client) lookupUsers(ctx context.Context, param string, keys []string) ([]User, error) {
 	token, err := c.appToken(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("fetch twitch app token: %w", err)
 	}
 
-	avatars := make(map[string]string, len(logins))
-	for start := 0; start < len(logins); start += maxLoginsPerRequest {
-		end := min(start+maxLoginsPerRequest, len(logins))
-		if err := c.fetchUsers(ctx, token, logins[start:end], avatars); err != nil {
+	users := make([]User, 0, len(keys))
+	for start := 0; start < len(keys); start += maxLoginsPerRequest {
+		end := min(start+maxLoginsPerRequest, len(keys))
+		batch, err := c.fetchUsers(ctx, token, param, keys[start:end])
+		if err != nil {
 			return nil, fmt.Errorf("fetch twitch users: %w", err)
 		}
+		users = append(users, batch...)
 	}
-	return avatars, nil
+	return users, nil
 }
 
-func (c *Client) fetchUsers(ctx context.Context, token string, logins []string, into map[string]string) error {
+func (c *Client) fetchUsers(ctx context.Context, token, param string, keys []string) ([]User, error) {
 	q := url.Values{}
-	for _, login := range logins {
-		q.Add("login", login)
+	for _, key := range keys {
+		q.Add(param, key)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.cfg.BaseURL+"/helix/users?"+q.Encode(), nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Client-Id", c.cfg.ClientID)
 
 	var body struct {
 		Data []struct {
+			ID              string `json:"id"`
 			Login           string `json:"login"`
 			ProfileImageURL string `json:"profile_image_url"`
 		} `json:"data"`
 	}
 	if err := c.do(req, &body); err != nil {
-		return err
+		return nil, err
 	}
+	users := make([]User, 0, len(body.Data))
 	for _, u := range body.Data {
-		into[strings.ToLower(u.Login)] = u.ProfileImageURL
+		users = append(users, User{ID: u.ID, Login: strings.ToLower(u.Login), ProfileImageURL: u.ProfileImageURL})
 	}
-	return nil
+	return users, nil
 }
 
 func (c *Client) appToken(ctx context.Context) (string, error) {
@@ -208,4 +242,20 @@ func (c *Client) do(req *http.Request, out any) error {
 		return fmt.Errorf("decode %s response: %w", req.URL.Path, err)
 	}
 	return nil
+}
+
+// Lookup resolves logins for the API process. A Client keeps its app token for one
+// job run, so Lookup builds a fresh Client per call instead of sharing one across
+// requests.
+type Lookup struct {
+	cfg        Config
+	httpClient *http.Client
+}
+
+func NewLookup(cfg Config, httpClient *http.Client) *Lookup {
+	return &Lookup{cfg: cfg, httpClient: httpClient}
+}
+
+func (l *Lookup) Users(ctx context.Context, logins []string) ([]User, error) {
+	return NewClient(l.cfg, l.httpClient).Users(ctx, logins)
 }

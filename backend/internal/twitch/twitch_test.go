@@ -353,3 +353,45 @@ func TestAvatars_ReturnsError_WhenTwitchRespondsWithServerError(t *testing.T) {
 		t.Fatal("expected an error when Twitch is down")
 	}
 }
+
+func TestUsers_ReturnsIdAndLogin_WhenTwitchKnowsTheLogin(t *testing.T) {
+	// given Twitch knows one of two requested logins
+	fake := newFakeTwitch(t)
+	fake.users = []map[string]any{{"id": "141981764", "login": "Thundermane", "profile_image_url": "https://cdn.example/thundermane.png"}}
+
+	// when I look the logins up
+	got, err := fake.client().Users(context.Background(), []string{"thundermane", "nosuchchannel"})
+
+	// then I expect only the known account, with its ID and a lowercase login
+	if err != nil {
+		t.Fatalf("Users: %v", err)
+	}
+	want := []twitch.User{{ID: "141981764", Login: "thundermane", ProfileImageURL: "https://cdn.example/thundermane.png"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("unexpected users (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"login=thundermane&login=nosuchchannel"}, fake.usersURL); diff != "" {
+		t.Errorf("unexpected users requests (-want +got):\n%s", diff)
+	}
+}
+
+func TestUsersByID_AsksTwitchByIdAndReturnsCurrentLogin_WhenAChannelWasRenamed(t *testing.T) {
+	// given Twitch reports account 141981764 under its new login
+	fake := newFakeTwitch(t)
+	fake.users = []map[string]any{{"id": "141981764", "login": "thundermane_tv", "profile_image_url": ""}}
+
+	// when I look the account up by ID
+	got, err := fake.client().UsersByID(context.Background(), []string{"141981764"})
+
+	// then I expect the new login and an id query
+	if err != nil {
+		t.Fatalf("UsersByID: %v", err)
+	}
+	want := []twitch.User{{ID: "141981764", Login: "thundermane_tv"}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("unexpected users (-want +got):\n%s", diff)
+	}
+	if diff := cmp.Diff([]string{"id=141981764"}, fake.usersURL); diff != "" {
+		t.Errorf("unexpected users requests (-want +got):\n%s", diff)
+	}
+}
