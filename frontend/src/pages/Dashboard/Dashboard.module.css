@@ -148,6 +148,11 @@
   color: var(--muted);
 }
 
+.formMessage {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .formActions {
   display: flex;
   gap: 8px;
@@ -187,4 +192,10 @@
   background: var(--surface);
   color: inherit;
   font: inherit;
+}
+
+.requestForm .select,
+.requestForm input.textarea {
+  box-sizing: border-box;
+  height: 2.25rem;
 }

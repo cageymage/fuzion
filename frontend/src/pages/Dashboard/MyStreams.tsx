@@ -112,12 +112,12 @@ function SubmitForm() {
         </button>
       </div>
       {submitted && (
-        <p role="status" className={styles.hint}>
+        <p role="status" className={`${styles.hint} ${styles.formMessage}`}>
           Submitted. An officer will review it before it shows on the site.
         </p>
       )}
       {submit.isError && (
-        <p role="alert" className={styles.error}>
+        <p role="alert" className={`${styles.error} ${styles.formMessage}`}>
           {submit.error.message}
         </p>
       )}
