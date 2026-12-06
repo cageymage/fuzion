@@ -160,6 +160,11 @@ services:
         sync: false
       - key: TWITCH_CLIENT_SECRET
         sync: false
+      # Optional: the Twitch app's redirect URL for the API,
+      # https://<site>/api/me/streams/twitch-callback. Lets members approve their own
+      # Twitch submission by signing in on Twitch.
+      - key: TWITCH_REDIRECT_URL
+        sync: false
 
   # Runs the same image as fuzion-api with a different command; each sync job
   # is one invocation (see backend/cmd/sync). Without the Twitch credentials the

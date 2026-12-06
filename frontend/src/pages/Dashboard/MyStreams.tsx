@@ -39,6 +39,14 @@ function MyStream({ stream }: { stream: ManagedStream }) {
         <strong>{stream.streamerName}</strong> on {streamPlatformNames[stream.platform]} ({stream.handle ?? stream.channel})
       </p>
       <p className={styles.hint}>{statusMessage(stream)}</p>
+      {stream.canVerify && (
+        <p>
+          <a href={`/api/me/streams/${stream.id}/twitch-verify`} className={styles.linkButton}>
+            Verify with Twitch
+          </a>
+          <span className={styles.hint}> Sign in on Twitch to prove the channel is yours and skip the review.</span>
+        </p>
+      )}
       {stream.status !== 'approved' && (
         <button type="button" className={styles.button} disabled={withdraw.isPending} onClick={() => withdraw.mutate()}>
           {stream.status === 'pending' ? 'Withdraw' : 'Remove'}
@@ -117,7 +125,14 @@ function SubmitForm() {
   )
 }
 
-export function MyStreams({ canSubmit }: { canSubmit: boolean }) {
+const verificationMessages: Record<string, string> = {
+  verified: 'Your Twitch account matches the channel, so it is approved and shows on the Streams page.',
+  mismatch: 'The Twitch account you signed in with does not own that channel. It is still waiting for an officer to review it.',
+  'not-pending': 'That channel is no longer waiting for review, so it was not changed.',
+  blocked: 'You cannot submit channels, so the channel was not approved.',
+}
+
+export function MyStreams({ canSubmit, verification }: { canSubmit: boolean; verification: string | null }) {
   const streams = useQuery({ queryKey: myStreamsQueryKey, queryFn: fetchMyStreams })
 
   return (
@@ -125,6 +140,11 @@ export function MyStreams({ canSubmit }: { canSubmit: boolean }) {
       <h2 id="streams-heading" className={styles.sectionTitle}>
         My streams
       </h2>
+      {verification !== null && verification in verificationMessages && (
+        <p role="status" className={styles.hint}>
+          {verificationMessages[verification]}
+        </p>
+      )}
       {streams.isError && <p className={styles.hint}>Your channels could not be loaded.</p>}
       {streams.isSuccess && streams.data.length > 0 && (
         <ul className={styles.characters} aria-label="My channels">

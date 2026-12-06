@@ -36,6 +36,7 @@ export interface ManagedStream {
   status: StreamStatus
   ownerName: string | null
   declineReason: string
+  canVerify?: boolean
 }
 
 export interface StreamChannelInput {

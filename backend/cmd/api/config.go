@@ -72,13 +72,21 @@ func loadSubmissionsConfig() (submissionsConfig, error) {
 
 // Optional: without both, officers cannot add or change Twitch channels, because
 // each login is checked against Twitch when it is saved.
+//
+// TWITCH_REDIRECT_URL additionally lets members approve their own Twitch submission
+// by signing in on Twitch; register it as the redirect URL of the Twitch application.
 type twitchConfig struct {
 	clientID     string
 	clientSecret string
+	redirectURL  string
 }
 
 func (c twitchConfig) configured() bool {
 	return c.clientID != "" && c.clientSecret != ""
+}
+
+func (c twitchConfig) verificationEnabled() bool {
+	return c.configured() && c.redirectURL != ""
 }
 
 // Both values are optional: without them the Home page simply has no suggested
@@ -186,6 +194,7 @@ func loadConfig() (config, error) {
 		twitch: twitchConfig{
 			clientID:     os.Getenv("TWITCH_CLIENT_ID"),
 			clientSecret: os.Getenv("TWITCH_CLIENT_SECRET"),
+			redirectURL:  os.Getenv("TWITCH_REDIRECT_URL"),
 		},
 		youtube: youTubeConfig{
 			apiKey:     os.Getenv("YOUTUBE_API_KEY"),

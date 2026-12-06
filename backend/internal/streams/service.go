@@ -43,6 +43,8 @@ var (
 	ErrNoSubmitter        = errors.New("that channel has no submitter to block")
 	ErrNoChannelID        = errors.New("that channel's Twitch ID is not known yet, try again after the next sync")
 	ErrBlockNotFound      = errors.New("block not found")
+	ErrNotVerifiable      = errors.New("that channel cannot be verified with Twitch")
+	ErrTwitchMismatch     = errors.New("the Twitch account you signed in with does not own that channel")
 
 	twitchLoginPattern   = regexp.MustCompile(`^[a-z0-9_]{1,25}$`)
 	youTubeIDPattern     = regexp.MustCompile(`^UC[A-Za-z0-9_-]{22}$`)
@@ -76,14 +78,34 @@ type SaveRequest struct {
 	StreamerName string `json:"streamerName"`
 }
 
+// TwitchOwnership signs a member in on Twitch and returns the account they signed in
+// as. A nil TwitchOwnership means Twitch verification is not configured.
+type TwitchOwnership interface {
+	AuthURL(state string) string
+	Exchange(ctx context.Context, code string) (twitch.User, error)
+}
+
 type Service struct {
 	repo        *Repo
 	twitchUsers TwitchUsers
 	youTube     YouTubeChannels
+	ownership   TwitchOwnership
 }
 
-func NewService(repo *Repo, twitchUsers TwitchUsers, youTube YouTubeChannels) *Service {
-	return &Service{repo: repo, twitchUsers: twitchUsers, youTube: youTube}
+type ServiceOption func(*Service)
+
+// WithTwitchOwnership enables approving a Twitch submission once its owner signs in
+// on Twitch. Pass only a non-nil value: a typed nil would read as enabled.
+func WithTwitchOwnership(ownership TwitchOwnership) ServiceOption {
+	return func(s *Service) { s.ownership = ownership }
+}
+
+func NewService(repo *Repo, twitchUsers TwitchUsers, youTube YouTubeChannels, opts ...ServiceOption) *Service {
+	s := &Service{repo: repo, twitchUsers: twitchUsers, youTube: youTube}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 func (s *Service) LiveStreams(ctx context.Context) ([]Stream, error) {
@@ -268,6 +290,9 @@ func (s *Service) ListMine(ctx context.Context, userID uuid.UUID) ([]ManagedStre
 	owned, err := s.repo.ListOwnedBy(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("my streams: %w", err)
+	}
+	for i := range owned {
+		owned[i].CanVerify = s.ownership != nil && owned[i].Status == StatusPending && owned[i].Platform == PlatformTwitch
 	}
 	return owned, nil
 }
@@ -492,4 +517,86 @@ func (s *Service) Unblock(ctx context.Context, id uuid.UUID) error {
 		return fmt.Errorf("unblock %s: %w", id, err)
 	}
 	return nil
+}
+
+func (s *Service) VerificationEnabled() bool {
+	return s.ownership != nil
+}
+
+// verifiableTwitchStream returns the member's own pending Twitch channel and the
+// Twitch user ID it was stored with.
+func (s *Service) verifiableTwitchStream(ctx context.Context, userID, id uuid.UUID) (BlockTarget, error) {
+	stream, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return BlockTarget{}, fmt.Errorf("load stream %s: %w", id, err)
+	}
+	switch {
+	case stream.OwnerID == nil || *stream.OwnerID != userID:
+		return BlockTarget{}, ErrNotYours
+	case stream.Platform != PlatformTwitch:
+		return BlockTarget{}, ErrNotVerifiable
+	case stream.Status != StatusPending:
+		return BlockTarget{}, ErrNotPending
+	}
+	target, err := s.repo.BlockTargetOf(ctx, id)
+	if err != nil {
+		return BlockTarget{}, fmt.Errorf("load twitch id of stream %s: %w", id, err)
+	}
+	if target.ChannelKey == "" {
+		return BlockTarget{}, ErrNotVerifiable
+	}
+	return target, nil
+}
+
+// CheckVerifiable reports whether the member may verify the channel with Twitch.
+func (s *Service) CheckVerifiable(ctx context.Context, userID, id uuid.UUID) error {
+	if s.ownership == nil {
+		return ErrNotVerifiable
+	}
+	_, err := s.verifiableTwitchStream(ctx, userID, id)
+	return err
+}
+
+func (s *Service) TwitchVerificationURL(state string) string {
+	return s.ownership.AuthURL(state)
+}
+
+// VerifyTwitch approves the member's pending channel when the Twitch account behind
+// the code is the one the channel was stored with. Blocks still apply.
+func (s *Service) VerifyTwitch(ctx context.Context, userID, id uuid.UUID, code string) (ManagedStream, error) {
+	if s.ownership == nil {
+		return ManagedStream{}, ErrNotVerifiable
+	}
+	target, err := s.verifiableTwitchStream(ctx, userID, id)
+	if err != nil {
+		return ManagedStream{}, err
+	}
+
+	userBlocked, err := s.repo.IsUserBlocked(ctx, userID)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("check submitter block: %w", err)
+	}
+	if userBlocked {
+		return ManagedStream{}, ErrSubmitterBlocked
+	}
+	channelBlocked, err := s.repo.IsChannelBlocked(ctx, target.Platform, target.ChannelKey)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("check channel block: %w", err)
+	}
+	if channelBlocked {
+		return ManagedStream{}, ErrChannelBlocked
+	}
+
+	account, err := s.ownership.Exchange(ctx, code)
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("%w: %w", ErrTwitchUnavailable, err)
+	}
+	if account.ID != target.ChannelKey {
+		return ManagedStream{}, ErrTwitchMismatch
+	}
+	approved, err := s.repo.SetStatus(ctx, id, StatusApproved, "")
+	if err != nil {
+		return ManagedStream{}, fmt.Errorf("approve verified stream %s: %w", id, err)
+	}
+	return approved, nil
 }

@@ -204,6 +204,9 @@ type ManagedStream struct {
 	OwnerID       *uuid.UUID `db:"owner_user_id"  json:"-"`
 	OwnerName     *string    `db:"owner_name"     json:"ownerName"`
 	DeclineReason string     `db:"decline_reason" json:"declineReason"`
+	// CanVerify is set only on a member's own list: the channel is a pending Twitch
+	// channel and verification is configured.
+	CanVerify bool `db:"-" json:"canVerify"`
 }
 
 // ChannelDetails is everything stored about a channel an officer enters. TwitchUserID
