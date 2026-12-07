@@ -32,6 +32,7 @@ var (
 	ErrChannelExists      = errors.New("that channel is already listed or waiting for review")
 	ErrTwitchUserNotFound = errors.New("twitch does not know that channel")
 	ErrTwitchUnavailable  = errors.New("twitch could not be reached, try again")
+	ErrTwitchNotSetUp     = errors.New("twitch is not set up on this site yet, ask an admin")
 	ErrYouTubeNotFound    = errors.New("youtube does not know that channel")
 	ErrYouTubeUnavailable = errors.New("youtube could not be reached, try again")
 	ErrAlreadySubmitted   = errors.New("you already have a channel on that platform")
@@ -229,7 +230,7 @@ func (s *Service) channelDetails(ctx context.Context, platform, channel, name st
 	}
 
 	if s.twitchUsers == nil {
-		return ChannelDetails{}, ErrTwitchUnavailable
+		return ChannelDetails{}, ErrTwitchNotSetUp
 	}
 	users, err := s.twitchUsers.Users(ctx, []string{channel})
 	if err != nil {
