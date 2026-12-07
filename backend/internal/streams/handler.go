@@ -179,6 +179,7 @@ func writeError(w http.ResponseWriter, r *http.Request, action string, err error
 		{ErrChannelExists, http.StatusConflict},
 		{ErrTwitchUserNotFound, http.StatusUnprocessableEntity},
 		{ErrTwitchUnavailable, http.StatusBadGateway},
+		{ErrTwitchNotSetUp, http.StatusServiceUnavailable},
 		{ErrYouTubeNotFound, http.StatusUnprocessableEntity},
 		{ErrYouTubeUnavailable, http.StatusBadGateway},
 		{ErrAlreadySubmitted, http.StatusConflict},
@@ -194,7 +195,7 @@ func writeError(w http.ResponseWriter, r *http.Request, action string, err error
 		{ErrNotVerifiable, http.StatusConflict},
 	} {
 		if errors.Is(err, mapped.sentinel) {
-			if mapped.sentinel == ErrTwitchUnavailable || mapped.sentinel == ErrYouTubeUnavailable {
+			if mapped.sentinel == ErrTwitchUnavailable || mapped.sentinel == ErrTwitchNotSetUp || mapped.sentinel == ErrYouTubeUnavailable {
 				slog.ErrorContext(r.Context(), action, "error", err)
 			}
 			writeJSON(w, mapped.status, map[string]string{"error": mapped.sentinel.Error()})

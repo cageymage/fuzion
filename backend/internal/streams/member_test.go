@@ -122,6 +122,25 @@ func TestSubmitStream_ReturnsUnprocessable_WhenTwitchDoesNotKnowTheLogin(t *test
 	}
 }
 
+func TestSubmitStream_ReturnsServiceUnavailableWithNotSetUpMessage_WhenTwitchIsNotConfigured(t *testing.T) {
+	// given a deploy without Twitch credentials
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db, testutil.WithoutTwitchCredentials())
+	srv.LoginAs(t, "member-1", "Ember", testutil.InDiscordServer())
+
+	// when I submit my Twitch login
+	resp := srv.Post(t, "/api/me/streams", twitchSubmission("emberfist", "Emberfist"))
+
+	// then I expect a 503 saying Twitch is not set up, and nothing stored
+	resp.RequireStatus(t, 503)
+	if got := string(resp.Body); got != `{"error":"twitch is not set up on this site yet, ask an admin"}`+"\n" {
+		t.Errorf("unexpected body %q", got)
+	}
+	if rows := submittedStreams(t, db); len(rows) != 0 {
+		t.Errorf("expected no streams to be stored, got %+v", rows)
+	}
+}
+
 func TestSubmitStream_ReturnsConflict_WhenMemberAlreadyHasAChannelOnThatPlatform(t *testing.T) {
 	// given I already have a pending Twitch channel
 	db := testutil.DB(t)

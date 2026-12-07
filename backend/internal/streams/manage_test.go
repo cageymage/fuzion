@@ -253,7 +253,7 @@ func TestCreateStream_ReturnsBadGateway_WhenTwitchIsDown(t *testing.T) {
 	}
 }
 
-func TestCreateStream_ReturnsBadGateway_WhenTwitchIsNotConfigured(t *testing.T) {
+func TestCreateStream_ReturnsServiceUnavailableWithNotSetUpMessage_WhenTwitchIsNotConfigured(t *testing.T) {
 	// given a deploy without Twitch credentials
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db, testutil.WithoutTwitchCredentials())
@@ -262,9 +262,9 @@ func TestCreateStream_ReturnsBadGateway_WhenTwitchIsNotConfigured(t *testing.T) 
 	// when I add a Twitch channel
 	resp := srv.Post(t, "/api/streams", map[string]any{"platform": "twitch", "channel": "thundermane", "streamerName": "Thundermane"})
 
-	// then I expect a 502 and nothing stored
-	resp.RequireStatus(t, 502)
-	if got := string(resp.Body); got != `{"error":"twitch could not be reached, try again"}`+"\n" {
+	// then I expect a 503 saying Twitch is not set up, and nothing stored
+	resp.RequireStatus(t, 503)
+	if got := string(resp.Body); got != `{"error":"twitch is not set up on this site yet, ask an admin"}`+"\n" {
 		t.Errorf("unexpected body %q", got)
 	}
 	if rows := storedStreams(t, db); len(rows) != 0 {
