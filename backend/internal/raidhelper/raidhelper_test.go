@@ -26,7 +26,6 @@ var capturedStart = time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
 
 type raidRow struct {
 	EventID      *string    `db:"raid_helper_event_id"`
-	Difficulty   string     `db:"difficulty"`
 	InstanceName string     `db:"instance_name"`
 	StartsAt     time.Time  `db:"starts_at"`
 	LastUpdated  *int64     `db:"raid_helper_last_updated"`
@@ -36,7 +35,7 @@ type raidRow struct {
 func raidRows(t *testing.T, db *sqlx.DB) []raidRow {
 	t.Helper()
 	var rows []raidRow
-	if err := db.Select(&rows, `SELECT raid_helper_event_id, difficulty, instance_name, starts_at, raid_helper_last_updated, deleted_at FROM raids ORDER BY instance_name`); err != nil {
+	if err := db.Select(&rows, `SELECT raid_helper_event_id, instance_name, starts_at, raid_helper_last_updated, deleted_at FROM raids ORDER BY instance_name`); err != nil {
 		t.Fatalf("select raids: %v", err)
 	}
 	for i := range rows {
@@ -95,7 +94,6 @@ func TestRaidHelperWebhook_CreatesRaid_WhenEventCreatedIsReceived(t *testing.T) 
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781357)),
@@ -118,7 +116,6 @@ func TestRaidHelperWebhook_StoresOneRaid_WhenCreateAndItsUpdateArriveTogether(t 
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781357)),
@@ -141,7 +138,6 @@ func TestRaidHelperWebhook_UpdatesExistingRaid_WhenEventUpdatedIsReceived(t *tes
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event (edited)",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781505)),
@@ -164,7 +160,6 @@ func TestRaidHelperWebhook_IgnoresUpdate_WhenItIsOlderThanTheStoredOne(t *testin
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event (edited)",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781505)),
@@ -188,7 +183,6 @@ func TestRaidHelperWebhook_AppliesUpdate_WhenLastUpdatedEqualsTheStoredOne(t *te
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Retitled without a lastUpdated bump",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781357)),
@@ -216,7 +210,6 @@ func TestRaidHelperWebhook_DeletesRaid_WhenEventDeletedIsReceived(t *testing.T) 
 	rows[0].DeletedAt = nil
 	want := raidRow{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event (edited)",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781634)),
@@ -245,7 +238,6 @@ func TestRaidHelperWebhook_KeepsRaidDeleted_WhenAnUpdateArrivesAfterTheDelete(t 
 	rows[0].DeletedAt = nil
 	want := raidRow{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event (edited)",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781634)),
@@ -272,7 +264,6 @@ func TestRaidHelperWebhook_StoresTombstone_WhenDeleteArrivesForAnUnknownEvent(t 
 	rows[0].DeletedAt = nil
 	want := raidRow{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event (edited)",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781634)),
@@ -383,7 +374,6 @@ func TestRaidHelperWebhook_DoesNotUpdateRaid_WhenUpdateComesFromUnknownChannel(t
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781357)),
@@ -407,7 +397,6 @@ func TestRaidHelperWebhook_DoesNotDeleteRaid_WhenDeleteComesFromUnknownChannel(t
 	resp.RequireStatus(t, 200)
 	want := []raidRow{{
 		EventID:      ptr(capturedEventID),
-		Difficulty:   "Unknown",
 		InstanceName: "Test Raid Event (edited)",
 		StartsAt:     capturedStart,
 		LastUpdated:  ptr(int64(1791781634)),
@@ -456,8 +445,8 @@ func TestRaidHelperWebhook_LeavesHandEnteredRaidsUntouched(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Heroic', 'Test Raid Event', '2099-01-01T20:00:00Z', '8/8 Heroic cleared')`)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Test Raid Event', '2099-01-01T20:00:00Z', '8/8 Heroic cleared')`)
 
 	// when the captured delete for the Raid-Helper event arrives
 	resp := deliver(t, srv, "webhookeventdelete", fixture(t, "webhookeventdelete.json"))
@@ -465,11 +454,11 @@ func TestRaidHelperWebhook_LeavesHandEnteredRaidsUntouched(t *testing.T) {
 	// then I expect the hand-entered raid unchanged
 	resp.RequireStatus(t, 200)
 	var handEntered raidRow
-	if err := db.Get(&handEntered, `SELECT raid_helper_event_id, difficulty, instance_name, starts_at, raid_helper_last_updated, deleted_at FROM raids WHERE id = '11111111-1111-1111-1111-111111111111'`); err != nil {
+	if err := db.Get(&handEntered, `SELECT raid_helper_event_id, instance_name, starts_at, raid_helper_last_updated, deleted_at FROM raids WHERE id = '11111111-1111-1111-1111-111111111111'`); err != nil {
 		t.Fatalf("select hand-entered raid: %v", err)
 	}
 	handEntered.StartsAt = handEntered.StartsAt.UTC()
-	want := raidRow{Difficulty: "Heroic", InstanceName: "Test Raid Event", StartsAt: time.Date(2099, 1, 1, 20, 0, 0, 0, time.UTC)}
+	want := raidRow{InstanceName: "Test Raid Event", StartsAt: time.Date(2099, 1, 1, 20, 0, 0, 0, time.UTC)}
 	if diff := cmp.Diff(want, handEntered); diff != "" {
 		t.Errorf("hand-entered raid changed (-want +got):\n%s", diff)
 	}
@@ -489,27 +478,5 @@ func TestRaidHelperWebhook_ReturnsNotFound_WhenNoWebhookKeyIsConfigured(t *testi
 	resp.RequireStatus(t, 404)
 	if rows := raidRows(t, db); len(rows) != 0 {
 		t.Errorf("expected no raids, got %+v", rows)
-	}
-}
-
-func TestRaidHelperWebhook_SetsDifficulty_WhenTheTitleNamesOne(t *testing.T) {
-	// given no raids
-	db := testutil.DB(t)
-	srv := testutil.NewServer(t, db)
-
-	// when a create arrives whose title names a difficulty
-	resp := deliver(t, srv, "webhookeventcreate", withFields(t, "webhookeventcreate.json", map[string]any{"title": "Week 9 heroic clear"}))
-
-	// then I expect the difficulty taken from the title
-	resp.RequireStatus(t, 200)
-	want := []raidRow{{
-		EventID:      ptr(capturedEventID),
-		Difficulty:   "Heroic",
-		InstanceName: "Week 9 heroic clear",
-		StartsAt:     capturedStart,
-		LastUpdated:  ptr(int64(1791781357)),
-	}}
-	if diff := cmp.Diff(want, raidRows(t, db)); diff != "" {
-		t.Errorf("unexpected raids (-want +got):\n%s", diff)
 	}
 }

@@ -12,10 +12,10 @@ describe('Calendar', () => {
     const raids = await screen.findAllByRole('listitem')
 
     expect(raids).toHaveLength(3)
-    expect(raids[0]).toHaveTextContent("Mythic · Nerub'ar Palace")
-    expect(raids[0]).toHaveTextContent('8/8 Heroic cleared')
-    expect(raids[1]).toHaveTextContent("Heroic · Nerub'ar Palace")
-    expect(raids[2]).toHaveTextContent('Normal · Liberation of Undermine')
+    expect(within(raids[0]).getByText("Nerub'ar Palace")).toBeInTheDocument()
+    expect(within(raids[0]).getByText('8/8 Heroic cleared')).toBeInTheDocument()
+    expect(within(raids[1]).getByText('Liberation of Undermine')).toBeInTheDocument()
+    expect(within(raids[2]).getByText('Manaforge Omega')).toBeInTheDocument()
   })
 
   it('should group raids under a single date heading when they start on the same day', async () => {

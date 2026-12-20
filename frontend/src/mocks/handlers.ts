@@ -75,7 +75,6 @@ export function newsHandler(posts: NewsPost[]) {
 
 const nextRaid: Raid = {
   id: 'raid-1',
-  difficulty: 'Mythic',
   instanceName: "Nerub'ar Palace",
   startsAt: new Date(Date.now() + 2 * 3_600_000 + 14 * 60_000 + 30_000).toISOString(),
   progressSummary: '8/8 Heroic cleared',
@@ -91,22 +90,19 @@ const atLocalTime = (daysAhead: number, hour: number): string => {
 const upcomingRaids: Raid[] = [
   {
     id: 'raid-1',
-    difficulty: 'Mythic',
     instanceName: "Nerub'ar Palace",
     startsAt: atLocalTime(2, 19),
     progressSummary: '8/8 Heroic cleared',
   },
   {
     id: 'raid-2',
-    difficulty: 'Heroic',
-    instanceName: "Nerub'ar Palace",
+    instanceName: 'Liberation of Undermine',
     startsAt: atLocalTime(2, 21),
-    progressSummary: '8/8 Heroic cleared',
+    progressSummary: 'Alt run',
   },
   {
     id: 'raid-3',
-    difficulty: 'Normal',
-    instanceName: 'Liberation of Undermine',
+    instanceName: 'Manaforge Omega',
     startsAt: atLocalTime(4, 20),
     progressSummary: 'Not started',
   },

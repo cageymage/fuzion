@@ -40,9 +40,7 @@ export function Calendar() {
                     {formatRaidTime(raid.startsAt)}
                   </time>
                   <div>
-                    <div className={styles.raidName}>
-                      {raid.difficulty} · {raid.instanceName}
-                    </div>
+                    <div className={styles.raidName}>{raid.instanceName}</div>
                     <div className={styles.progress}>{raid.progressSummary}</div>
                   </div>
                 </li>

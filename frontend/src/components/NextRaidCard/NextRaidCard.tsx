@@ -21,9 +21,7 @@ export function NextRaidCard({ raid }: NextRaidCardProps) {
     <div className={`card ${styles.card}`}>
       <div className="eyebrow eyebrow-muted">Next Raid</div>
       <div className={`display ${styles.countdown}`}>{formatCountdown(startsAt - now)}</div>
-      <div className={styles.detail}>
-        {raid.difficulty} · {raid.instanceName}
-      </div>
+      <div className={styles.detail}>{raid.instanceName}</div>
       <div className={styles.progress}>{raid.progressSummary}</div>
     </div>
   )
