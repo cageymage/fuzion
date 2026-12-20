@@ -13,7 +13,6 @@ import (
 
 type Raid struct {
 	ID              uuid.UUID `db:"id"               json:"id"`
-	Difficulty      string    `db:"difficulty"       json:"difficulty"`
 	InstanceName    string    `db:"instance_name"    json:"instanceName"`
 	StartsAt        time.Time `db:"starts_at"        json:"startsAt"`
 	ProgressSummary string    `db:"progress_summary" json:"progressSummary"`
@@ -29,7 +28,7 @@ func NewRepo(db *sqlx.DB) *Repo {
 
 func (r *Repo) NextRaid(ctx context.Context) (*Raid, error) {
 	const query = `
-		SELECT id, difficulty, instance_name, starts_at, progress_summary
+		SELECT id, instance_name, starts_at, progress_summary
 		FROM raids
 		WHERE starts_at > now() AND deleted_at IS NULL
 		ORDER BY starts_at ASC
@@ -49,7 +48,7 @@ func (r *Repo) NextRaid(ctx context.Context) (*Raid, error) {
 
 func (r *Repo) ListUpcoming(ctx context.Context) ([]Raid, error) {
 	const query = `
-		SELECT id, difficulty, instance_name, starts_at, progress_summary
+		SELECT id, instance_name, starts_at, progress_summary
 		FROM raids
 		WHERE starts_at > now() AND deleted_at IS NULL
 		ORDER BY starts_at ASC`

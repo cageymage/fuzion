@@ -18,10 +18,10 @@ VALUES
      'Two promotions from the raid team.',
      'guild-news', NULL, 'Officer', now() - interval '6 days');
 
-INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary)
+INSERT INTO raids (id, instance_name, starts_at, progress_summary)
 VALUES
     ('b1111111-1111-1111-1111-111111111111',
-     'Mythic', 'Nerubar Palace', now() + interval '2 hours 14 minutes', '8/8 Heroic cleared');
+     'Nerubar Palace', now() + interval '2 hours 14 minutes', '8/8 Heroic cleared');
 
 INSERT INTO streams (id, streamer_name, game_name, viewer_count, thumbnail_url, channel_url, is_live, twitch_login)
 VALUES

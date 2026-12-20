@@ -167,7 +167,7 @@ describe('Home', () => {
     renderWithProviders(<Home />)
 
     expect(await screen.findByText('2h 14m')).toBeInTheDocument()
-    expect(screen.getByText("Mythic · Nerub'ar Palace")).toBeInTheDocument()
+    expect(screen.getByText("Nerub'ar Palace")).toBeInTheDocument()
   })
 
   it('should show the launch countdown above the next raid card when launch is in the future', async () => {

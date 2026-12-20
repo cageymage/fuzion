@@ -150,10 +150,8 @@ Raid-Helper events reach the `raids` table through its webhook (Premium only).
 Point `/webhooks set` for `event.create`, `event.update` and `event.delete` at
 `https://<site>/api/webhooks/raid-helper` (one URL serves all three: the type is
 in the `X-Raidhelper-Event` header) and leave `comp.update` unset. The title
-becomes `instance_name`, `startTime` becomes `starts_at`, and the difficulty is
-`Normal`, `Heroic` or `Mythic` when the title names one, else `Unknown`. An
-update whose `lastUpdated` is strictly older than the stored one is skipped. A
-delete keeps the row with `deleted_at` set, which hides it from `/api/raids` and
+becomes `instance_name` and `startTime` becomes `starts_at`. An update whose
+`lastUpdated` is strictly older than the stored one is skipped. A delete keeps the row with `deleted_at` set, which hides it from `/api/raids` and
 stops a late create or update from bringing it back. Hand-entered raids (no
 `raid_helper_event_id`) are never touched. Payload details and the captures the
 tests use are in [plans/integrations/raid-helper.md](../plans/integrations/raid-helper.md).

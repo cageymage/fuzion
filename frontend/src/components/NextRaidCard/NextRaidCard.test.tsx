@@ -5,7 +5,6 @@ import { NextRaidCard } from './NextRaidCard'
 
 const raid: Raid = {
   id: 'raid-1',
-  difficulty: 'Mythic',
   instanceName: "Nerub'ar Palace",
   startsAt: '2026-09-17T22:14:00Z',
   progressSummary: '8/8 Heroic cleared',
@@ -27,10 +26,10 @@ describe('NextRaidCard', () => {
     expect(screen.getByText('2h 14m')).toBeInTheDocument()
   })
 
-  it('should show the difficulty, instance and current progress', () => {
+  it('should show the instance and current progress', () => {
     render(<NextRaidCard raid={raid} />)
 
-    expect(screen.getByText("Mythic · Nerub'ar Palace")).toBeInTheDocument()
+    expect(screen.getByText("Nerub'ar Palace")).toBeInTheDocument()
     expect(screen.getByText('8/8 Heroic cleared')).toBeInTheDocument()
   })
 

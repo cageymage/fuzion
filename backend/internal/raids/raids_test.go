@@ -15,7 +15,6 @@ func TestMain(m *testing.M) {
 
 type raidJSON struct {
 	ID              string `json:"id"`
-	Difficulty      string `json:"difficulty"`
 	InstanceName    string `json:"instanceName"`
 	StartsAt        string `json:"startsAt"`
 	ProgressSummary string `json:"progressSummary"`
@@ -26,11 +25,11 @@ func TestGetNextRaid_ReturnsSoonestUpcomingRaid_WhenSeveralAreScheduled(t *testi
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary)
 		VALUES
-			('11111111-1111-1111-1111-111111111111', 'Heroic', 'Amirdrassil', now() - interval '2 days', '9/9 Heroic cleared'),
-			('22222222-2222-2222-2222-222222222222', 'Mythic', 'Nerubar Palace', '2099-01-02T20:00:00Z', '8/8 Heroic cleared'),
-			('33333333-3333-3333-3333-333333333333', 'Mythic', 'Liberation of Undermine', '2099-01-01T20:00:00Z', '8/8 Heroic cleared')`)
+			('11111111-1111-1111-1111-111111111111', 'Amirdrassil', now() - interval '2 days', '9/9 Heroic cleared'),
+			('22222222-2222-2222-2222-222222222222', 'Nerubar Palace', '2099-01-02T20:00:00Z', '8/8 Heroic cleared'),
+			('33333333-3333-3333-3333-333333333333', 'Liberation of Undermine', '2099-01-01T20:00:00Z', '8/8 Heroic cleared')`)
 
 	// when I ask for the next raid
 	resp := srv.Get(t, "/api/raids/next")
@@ -42,7 +41,6 @@ func TestGetNextRaid_ReturnsSoonestUpcomingRaid_WhenSeveralAreScheduled(t *testi
 
 	want := raidJSON{
 		ID:              "33333333-3333-3333-3333-333333333333",
-		Difficulty:      "Mythic",
 		InstanceName:    "Liberation of Undermine",
 		StartsAt:        "2099-01-01T20:00:00Z",
 		ProgressSummary: "8/8 Heroic cleared",
@@ -57,8 +55,8 @@ func TestGetNextRaid_ReturnsNull_WhenEveryRaidHasAlreadyStarted(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Heroic', 'Amirdrassil', now() - interval '1 hour', '9/9 Heroic cleared')`)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Amirdrassil', now() - interval '1 hour', '9/9 Heroic cleared')`)
 
 	// when I ask for the next raid
 	resp := srv.Get(t, "/api/raids/next")
@@ -75,11 +73,11 @@ func TestListRaids_ReturnsUpcomingRaidsSoonestFirst(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary)
 		VALUES
-			('11111111-1111-1111-1111-111111111111', 'Heroic', 'Amirdrassil', now() - interval '2 days', '9/9 Heroic cleared'),
-			('22222222-2222-2222-2222-222222222222', 'Heroic', 'Nerubar Palace', '2099-01-02T20:00:00Z', 'Alt run'),
-			('33333333-3333-3333-3333-333333333333', 'Mythic', 'Liberation of Undermine', '2099-01-01T20:00:00Z', '8/8 Heroic cleared')`)
+			('11111111-1111-1111-1111-111111111111', 'Amirdrassil', now() - interval '2 days', '9/9 Heroic cleared'),
+			('22222222-2222-2222-2222-222222222222', 'Nerubar Palace', '2099-01-02T20:00:00Z', 'Alt run'),
+			('33333333-3333-3333-3333-333333333333', 'Liberation of Undermine', '2099-01-01T20:00:00Z', '8/8 Heroic cleared')`)
 
 	// when I list the upcoming raids
 	resp := srv.Get(t, "/api/raids")
@@ -92,14 +90,12 @@ func TestListRaids_ReturnsUpcomingRaidsSoonestFirst(t *testing.T) {
 	want := []raidJSON{
 		{
 			ID:              "33333333-3333-3333-3333-333333333333",
-			Difficulty:      "Mythic",
 			InstanceName:    "Liberation of Undermine",
 			StartsAt:        "2099-01-01T20:00:00Z",
 			ProgressSummary: "8/8 Heroic cleared",
 		},
 		{
 			ID:              "22222222-2222-2222-2222-222222222222",
-			Difficulty:      "Heroic",
 			InstanceName:    "Nerubar Palace",
 			StartsAt:        "2099-01-02T20:00:00Z",
 			ProgressSummary: "Alt run",
@@ -115,8 +111,8 @@ func TestListRaids_ReturnsEmptyArray_WhenNothingIsScheduled(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary)
-		VALUES ('11111111-1111-1111-1111-111111111111', 'Heroic', 'Amirdrassil', now() - interval '1 hour', '9/9 Heroic cleared')`)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary)
+		VALUES ('11111111-1111-1111-1111-111111111111', 'Amirdrassil', now() - interval '1 hour', '9/9 Heroic cleared')`)
 
 	// when I list the upcoming raids
 	resp := srv.Get(t, "/api/raids")
@@ -133,10 +129,10 @@ func TestListUpcomingRaids_ExcludesDeletedRaids(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary, raid_helper_event_id, deleted_at)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary, raid_helper_event_id, deleted_at)
 		VALUES
-			('11111111-1111-1111-1111-111111111111', 'Mythic', 'Nerubar Palace', '2099-01-01T20:00:00Z', '', NULL, NULL),
-			('22222222-2222-2222-2222-222222222222', 'Unknown', 'Cancelled raid', '2099-01-02T20:00:00Z', '', '1100000000000000001', now())`)
+			('11111111-1111-1111-1111-111111111111', 'Nerubar Palace', '2099-01-01T20:00:00Z', '', NULL, NULL),
+			('22222222-2222-2222-2222-222222222222', 'Cancelled raid', '2099-01-02T20:00:00Z', '', '1100000000000000001', now())`)
 
 	// when I ask for upcoming raids
 	resp := srv.Get(t, "/api/raids")
@@ -147,7 +143,6 @@ func TestListUpcomingRaids_ExcludesDeletedRaids(t *testing.T) {
 	resp.DecodeJSON(t, &raids)
 	want := []raidJSON{{
 		ID:              "11111111-1111-1111-1111-111111111111",
-		Difficulty:      "Mythic",
 		InstanceName:    "Nerubar Palace",
 		StartsAt:        "2099-01-01T20:00:00Z",
 		ProgressSummary: "",
@@ -162,10 +157,10 @@ func TestGetNextRaid_SkipsDeletedRaid_WhenItIsTheSoonest(t *testing.T) {
 	db := testutil.DB(t)
 	srv := testutil.NewServer(t, db)
 	db.MustExec(`
-		INSERT INTO raids (id, difficulty, instance_name, starts_at, progress_summary, raid_helper_event_id, deleted_at)
+		INSERT INTO raids (id, instance_name, starts_at, progress_summary, raid_helper_event_id, deleted_at)
 		VALUES
-			('11111111-1111-1111-1111-111111111111', 'Unknown', 'Cancelled raid', '2099-01-01T20:00:00Z', '', '1100000000000000001', now()),
-			('22222222-2222-2222-2222-222222222222', 'Mythic', 'Nerubar Palace', '2099-01-02T20:00:00Z', '', NULL, NULL)`)
+			('11111111-1111-1111-1111-111111111111', 'Cancelled raid', '2099-01-01T20:00:00Z', '', '1100000000000000001', now()),
+			('22222222-2222-2222-2222-222222222222', 'Nerubar Palace', '2099-01-02T20:00:00Z', '', NULL, NULL)`)
 
 	// when I ask for the next raid
 	resp := srv.Get(t, "/api/raids/next")
@@ -176,7 +171,6 @@ func TestGetNextRaid_SkipsDeletedRaid_WhenItIsTheSoonest(t *testing.T) {
 	resp.DecodeJSON(t, &raid)
 	want := raidJSON{
 		ID:              "22222222-2222-2222-2222-222222222222",
-		Difficulty:      "Mythic",
 		InstanceName:    "Nerubar Palace",
 		StartsAt:        "2099-01-02T20:00:00Z",
 		ProgressSummary: "",

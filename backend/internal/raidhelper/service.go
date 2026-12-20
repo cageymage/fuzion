@@ -3,8 +3,6 @@ package raidhelper
 import (
 	"context"
 	"errors"
-	"regexp"
-	"strings"
 	"time"
 )
 
@@ -51,20 +49,8 @@ func toRaid(event Event) (mirroredRaid, error) {
 	}
 	return mirroredRaid{
 		EventID:     event.ID,
-		Difficulty:  difficultyFromTitle(event.Title),
 		Title:       event.Title,
 		StartsAt:    time.Unix(event.StartTime, 0).UTC(),
 		LastUpdated: event.LastUpdated,
 	}, nil
-}
-
-var difficultyWord = regexp.MustCompile(`(?i)\b(normal|heroic|mythic)\b`)
-
-// Raid-Helper events have no difficulty field, so it can only come from the title.
-func difficultyFromTitle(title string) string {
-	word := difficultyWord.FindString(title)
-	if word == "" {
-		return "Unknown"
-	}
-	return strings.ToUpper(word[:1]) + strings.ToLower(word[1:])
 }
