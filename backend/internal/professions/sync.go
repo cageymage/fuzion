@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -65,11 +66,14 @@ func (j *SyncBlizzardProfessions) sync(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", fmt.Errorf("ask blizzard for the professions of %s: %w", slug, err)
 		}
-		fromQuests, questsKnown := j.questSpecializations(ctx, slug, known)
+		fromRecipes, settledByRecipes := recipeSpecializations(slug, known)
+		fromQuests, questsKnown := j.questSpecializations(ctx, slug, known, settledByRecipes)
 		if !questsKnown {
 			questsFailed++
 		}
-		if err := j.repo.upsertFromBlizzard(ctx, c.ID, known, fromQuests, questsKnown); err != nil {
+		detected := maps.Clone(fromRecipes)
+		maps.Copy(detected, fromQuests)
+		if err := j.repo.upsertFromBlizzard(ctx, c.ID, known, detected, questsKnown, settledByRecipes); err != nil {
 			return "", fmt.Errorf("store professions of %s: %w", slug, err)
 		}
 		stored += len(known)
@@ -81,12 +85,41 @@ func (j *SyncBlizzardProfessions) sync(ctx context.Context) (string, error) {
 	return message, nil
 }
 
-// questSpecializations maps each profession to the specialization its completed quest
-// names. Blizzard is only asked when a profession could have one it did not report. It
-// returns false when Blizzard could not say: the quests only fill in a specialization,
-// so a failed lookup must not stop the professions themselves from being stored.
-func (j *SyncBlizzardProfessions) questSpecializations(ctx context.Context, slug string, known []blizzard.CharacterProfession) (map[string]string, bool) {
-	if !slices.ContainsFunc(known, mayHaveQuestSpecialization) {
+// recipeSpecializations maps each profession to the specialization its known locked recipes
+// name, and returns every profession those recipes settle. Unlearning a profession drops its
+// recipes, so they show the current choice over any quest. Locked recipes from more than one
+// specialization settle the profession with none.
+func recipeSpecializations(slug string, known []blizzard.CharacterProfession) (map[string]string, map[string]bool) {
+	var matches []professionSpecialization
+	for _, p := range known {
+		for _, recipe := range p.Recipes {
+			if locked, ok := specializationRecipes[recipe.ID]; ok && locked.Profession == p.Name {
+				matches = append(matches, locked)
+			}
+		}
+	}
+	found, ambiguous := singleSpecializations(matches)
+	settled := map[string]bool{}
+	for profession := range found {
+		settled[profession] = true
+	}
+	for _, profession := range ambiguous {
+		slog.Warn("character knows recipes for more than one specialization", "character", slug, "profession", profession)
+		settled[profession] = true
+	}
+	return found, settled
+}
+
+// questSpecializations maps each profession the recipes did not settle to the specialization
+// its completed quest names. Blizzard is only asked when such a profession could have one it
+// did not report. It returns false when Blizzard could not say: the quests only fill in a
+// specialization, so a failed lookup must not stop the professions themselves from being
+// stored.
+func (j *SyncBlizzardProfessions) questSpecializations(ctx context.Context, slug string, known []blizzard.CharacterProfession, settledByRecipes map[string]bool) (map[string]string, bool) {
+	needsQuests := func(p blizzard.CharacterProfession) bool {
+		return !settledByRecipes[p.Name] && mayHaveQuestSpecialization(p)
+	}
+	if !slices.ContainsFunc(known, needsQuests) {
 		return nil, true
 	}
 	completed, err := j.blizzard.CompletedQuests(ctx, slug)
@@ -95,25 +128,36 @@ func (j *SyncBlizzardProfessions) questSpecializations(ctx context.Context, slug
 		return nil, false
 	}
 
-	found := map[string]string{}
-	ambiguous := map[string]bool{}
+	var matches []professionSpecialization
 	for _, id := range completed {
-		quest, ok := specializationQuests[id]
-		if !ok {
-			continue
+		if quest, ok := specializationQuests[id]; ok && !settledByRecipes[quest.Profession] {
+			matches = append(matches, quest)
 		}
-		if previous, seen := found[quest.Profession]; seen && previous != quest.Specialization {
-			ambiguous[quest.Profession] = true
-		}
-		found[quest.Profession] = quest.Specialization
 	}
-	// A character who switched has completed both quests, and the list does not say which
-	// came last.
-	for profession := range ambiguous {
+	// A blacksmith who switched has completed both quests, and the list does not say which
+	// came last. A leatherworker can complete all three and still pick only one.
+	found, ambiguous := singleSpecializations(matches)
+	for _, profession := range ambiguous {
 		slog.Warn("character completed quests for more than one specialization", "character", slug, "profession", profession)
-		delete(found, profession)
 	}
 	return found, true
+}
+
+// singleSpecializations returns the specialization of each profession the matches name
+// only one specialization for, and the professions they name more than one for.
+func singleSpecializations(matches []professionSpecialization) (map[string]string, []string) {
+	found := map[string]string{}
+	ambiguous := map[string]bool{}
+	for _, m := range matches {
+		if previous, seen := found[m.Profession]; seen && previous != m.Specialization {
+			ambiguous[m.Profession] = true
+		}
+		found[m.Profession] = m.Specialization
+	}
+	for profession := range ambiguous {
+		delete(found, profession)
+	}
+	return found, slices.Sorted(maps.Keys(ambiguous))
 }
 
 func mayHaveQuestSpecialization(p blizzard.CharacterProfession) bool {
@@ -149,10 +193,10 @@ func (r *Repo) syncableCharacters(ctx context.Context) ([]syncableCharacter, err
 
 // upsertFromBlizzard lets Blizzard win for the professions it reports; professions it
 // does not report are left as an officer set them. A specialization Blizzard reports
-// replaces the stored one. One from a quest, or none, replaces it unless someone set it
-// by hand. When the quests could not be read, a stored quest value is kept rather than
-// cleared.
-func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, known []blizzard.CharacterProfession, fromQuests map[string]string, questsKnown bool) error {
+// replaces the stored one. One detected from quests or locked recipes, stored as a quest
+// value, or none, replaces it unless someone set it by hand. When the quests could not be
+// read, a stored quest value is kept rather than cleared, unless the recipes settled it.
+func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, known []blizzard.CharacterProfession, detected map[string]string, questsKnown bool, settledByRecipes map[string]bool) error {
 	const keepStored = `(professions.specialization_source = '` + sourceManual + `'
 				AND EXCLUDED.specialization_source IS DISTINCT FROM '` + sourceBlizzard + `')
 			OR (NOT $7::boolean AND professions.specialization_source = '` + sourceQuest + `'
@@ -174,8 +218,8 @@ func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, kn
 	defer func() { _ = tx.Rollback() }() // no-op once committed
 
 	for _, p := range known {
-		specialization, source := storedSpecialization(characterID, p, fromQuests)
-		if _, err := tx.ExecContext(ctx, upsert, uuid.New(), characterID, p.Name, p.SkillPoints, specialization, source, questsKnown); err != nil {
+		specialization, source := storedSpecialization(characterID, p, detected)
+		if _, err := tx.ExecContext(ctx, upsert, uuid.New(), characterID, p.Name, p.SkillPoints, specialization, source, questsKnown || settledByRecipes[p.Name]); err != nil {
 			return fmt.Errorf("upsert profession %q: %w", p.Name, err)
 		}
 		if err := replaceRecipes(ctx, tx, characterID, p); err != nil {
@@ -190,11 +234,11 @@ func (r *Repo) upsertFromBlizzard(ctx context.Context, characterID uuid.UUID, kn
 
 // storedSpecialization returns the specialization to store and its source, both nil when
 // there is none.
-func storedSpecialization(characterID uuid.UUID, p blizzard.CharacterProfession, fromQuests map[string]string) (*string, *string) {
+func storedSpecialization(characterID uuid.UUID, p blizzard.CharacterProfession, detected map[string]string) (*string, *string) {
 	if reported := reportedSpecialization(characterID, p); reported != nil {
 		return reported, new(sourceBlizzard)
 	}
-	if name, ok := fromQuests[p.Name]; ok {
+	if name, ok := detected[p.Name]; ok {
 		return &name, new(sourceQuest)
 	}
 	return nil, nil

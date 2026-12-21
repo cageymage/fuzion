@@ -40,19 +40,86 @@ var blizzardSpecializations = map[string]string{
 	"Goblin Engineer":  "Goblin",
 }
 
-type questSpecialization struct {
+type professionSpecialization struct {
 	Profession     string
 	Specialization string
 }
 
-// Forever lists each specialization quest under two ids, the Classic one and its own, and
-// a character who completed it has both. Blizzard's professions response never names a
-// blacksmith's specialization, so these quests are the only record of it.
-var specializationQuests = map[int]questSpecialization{
+// Blizzard's professions response never names a blacksmith's or a leatherworker's
+// specialization, so their quests and recipes are the only record of it. Forever lists
+// each Blacksmithing quest under two ids, the Classic one and its own, and a character who
+// completed it has both. The Leatherworking quests have one id per trainer.
+var specializationQuests = map[int]professionSpecialization{
 	5301:  {"Blacksmithing", "Armorsmith"},
 	85712: {"Blacksmithing", "Armorsmith"},
 	5302:  {"Blacksmithing", "Weaponsmith"},
 	82665: {"Blacksmithing", "Weaponsmith"},
+	5141:  {"Leatherworking", "Dragonscale"},
+	5145:  {"Leatherworking", "Dragonscale"},
+	5144:  {"Leatherworking", "Elemental"},
+	5146:  {"Leatherworking", "Elemental"},
+	5143:  {"Leatherworking", "Tribal"},
+	5148:  {"Leatherworking", "Tribal"},
+}
+
+// specializationRecipes holds the recipes only one specialization can learn, by Blizzard's
+// recipe id, from Wowhead Forever's "Requires ... Leatherworking" lines. A leatherworker can
+// complete every specialization's quest but learns only one specialization's recipes.
+// Ironfeather Breastplate, Ironfeather Shoulders and Shifting Cloak are locked too, but
+// which specialization they need is not yet confirmed.
+var specializationRecipes = map[int]professionSpecialization{
+	5683:  {"Leatherworking", "Dragonscale"}, // Dragonscale Gauntlets
+	5702:  {"Leatherworking", "Dragonscale"}, // Dragonscale Breastplate
+	10760: {"Leatherworking", "Dragonscale"}, // Green Dragonscale Breastplate
+	13042: {"Leatherworking", "Dragonscale"}, // Green Dragonscale Gauntlets
+	10767: {"Leatherworking", "Dragonscale"}, // Green Dragonscale Leggings
+	10783: {"Leatherworking", "Dragonscale"}, // Blue Dragonscale Breastplate
+	13043: {"Leatherworking", "Dragonscale"}, // Blue Dragonscale Leggings
+	10793: {"Leatherworking", "Dragonscale"}, // Blue Dragonscale Shoulders
+	10788: {"Leatherworking", "Dragonscale"}, // Black Dragonscale Breastplate
+	10808: {"Leatherworking", "Dragonscale"}, // Black Dragonscale Leggings
+	10797: {"Leatherworking", "Dragonscale"}, // Black Dragonscale Shoulders
+	11860: {"Leatherworking", "Dragonscale"}, // Black Dragonscale Boots
+	10764: {"Leatherworking", "Dragonscale"}, // Red Dragonscale Breastplate
+	12354: {"Leatherworking", "Dragonscale"}, // Chromatic Cloak
+	12701: {"Leatherworking", "Dragonscale"}, // Chromatic Gauntlets
+
+	5700:  {"Leatherworking", "Elemental"}, // Helm of Fire
+	5688:  {"Leatherworking", "Elemental"}, // Gauntlets of the Sea
+	10782: {"Leatherworking", "Elemental"}, // Volcanic Breastplate
+	10766: {"Leatherworking", "Elemental"}, // Volcanic Leggings
+	10806: {"Leatherworking", "Elemental"}, // Volcanic Shoulders
+	10799: {"Leatherworking", "Elemental"}, // Living Breastplate
+	10784: {"Leatherworking", "Elemental"}, // Living Leggings
+	10768: {"Leatherworking", "Elemental"}, // Living Shoulders
+	10785: {"Leatherworking", "Elemental"}, // Stormshroud Armor
+	10774: {"Leatherworking", "Elemental"}, // Stormshroud Pants
+	10796: {"Leatherworking", "Elemental"}, // Stormshroud Shoulders
+	13416: {"Leatherworking", "Elemental"}, // Stormshroud Gloves
+	12703: {"Leatherworking", "Elemental"}, // Molten Belt
+	11859: {"Leatherworking", "Elemental"}, // Molten Helm
+	55349: {"Leatherworking", "Elemental"}, // Invulnerable Mail
+	55346: {"Leatherworking", "Elemental"}, // Storm Gauntlets
+
+	5684:  {"Leatherworking", "Tribal"}, // Wolfshead Helm
+	5701:  {"Leatherworking", "Tribal"}, // Feathered Breastplate
+	12702: {"Leatherworking", "Tribal"}, // Corehound Belt
+	11858: {"Leatherworking", "Tribal"}, // Corehound Boots
+	10773: {"Leatherworking", "Tribal"}, // Frostsaber Boots
+	10794: {"Leatherworking", "Tribal"}, // Frostsaber Gloves
+	10780: {"Leatherworking", "Tribal"}, // Frostsaber Leggings
+	10809: {"Leatherworking", "Tribal"}, // Frostsaber Tunic
+	10787: {"Leatherworking", "Tribal"}, // Chimeric Vest
+	10770: {"Leatherworking", "Tribal"}, // Chimeric Boots
+	10763: {"Leatherworking", "Tribal"}, // Chimeric Gloves
+	10779: {"Leatherworking", "Tribal"}, // Chimeric Leggings
+	10789: {"Leatherworking", "Tribal"}, // Devilsaur Gauntlets
+	10798: {"Leatherworking", "Tribal"}, // Devilsaur Leggings
+	10775: {"Leatherworking", "Tribal"}, // Warbear Harness
+	10786: {"Leatherworking", "Tribal"}, // Warbear Woolies
+	12355: {"Leatherworking", "Tribal"}, // Hide of the Wild
+	55347: {"Leatherworking", "Tribal"}, // Helm of the Great Chief
+	55344: {"Leatherworking", "Tribal"}, // Wildthorn Mail
 }
 
 // The specialization quests cannot be taken below this skill, so a character under it has
