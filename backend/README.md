@@ -146,6 +146,19 @@ character whose professions request Blizzard answers with 404 is skipped and cou
 `sync_log` message; any other error from that request fails the run. The sync never
 removes a profession, so a profession a character drops stays until an officer removes it.
 
+`sync blizzard-attunements` reads raid attunement progress from each character's completed
+quests (`/profile/wow/character/{name}-{surname}/quests/completed`) and is off until
+`SYNC_BLIZZARD_ATTUNEMENTS_ENABLED=true`. It needs `BLIZZARD_CLIENT_ID` and
+`BLIZZARD_CLIENT_SECRET` and fails naming whichever is missing. Only Onyxia's Lair is
+tracked: the other raids are not open on Forever yet, so their quest ids cannot be checked.
+The quest chains live in `internal/attunements/attunements.go`. The sync asks about
+characters still in the guild, with a real surname, at level 55 or above and not yet attuned
+to everything tracked, so an attuned character is never asked again. Progress is the number
+of quests completed from the faction's chain, and the chain's last quest marks the character
+attuned in `character_attunements`. Stored progress never goes down and `attuned_at` is kept
+once set, so a failed or 404 lookup changes nothing. One failed lookup is counted in the
+`sync_log` message and the run carries on; if every lookup fails, the run fails.
+
 Raid-Helper events reach the `raids` table through its webhook (Premium only).
 Point `/webhooks set` for `event.create`, `event.update` and `event.delete` at
 `https://<site>/api/webhooks/raid-helper` (one URL serves all three: the type is

@@ -34,7 +34,8 @@ func (c youTubeConfig) configured() bool {
 type blizzardConfig struct {
 	enabled            bool
 	professionsEnabled bool
-	clientID           string
+	attunementsEnabled bool
+	clientID         string
 	clientSecret       string
 	region             string
 	namespace          string
@@ -61,6 +62,22 @@ func (c blizzardConfig) validate() error {
 	return nil
 }
 
+// validateCredentials is for the per-character jobs, which need no guild slug. flag names
+// the switch that turned the job on.
+func (c blizzardConfig) validateCredentials(flag string) error {
+	var missing []string
+	if c.clientID == "" {
+		missing = append(missing, "BLIZZARD_CLIENT_ID")
+	}
+	if c.clientSecret == "" {
+		missing = append(missing, "BLIZZARD_CLIENT_SECRET")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("%s is true but these are not set: %s", flag, strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 func loadConfig() (config, error) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
@@ -80,6 +97,7 @@ func loadConfig() (config, error) {
 		blizzard: blizzardConfig{
 			enabled:            os.Getenv("SYNC_BLIZZARD_ROSTER_ENABLED") == "true",
 			professionsEnabled: os.Getenv("SYNC_BLIZZARD_PROFESSIONS_ENABLED") == "true",
+			attunementsEnabled: os.Getenv("SYNC_BLIZZARD_ATTUNEMENTS_ENABLED") == "true",
 			clientID:           os.Getenv("BLIZZARD_CLIENT_ID"),
 			clientSecret:       os.Getenv("BLIZZARD_CLIENT_SECRET"),
 			region:             region,

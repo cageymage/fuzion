@@ -101,3 +101,30 @@ func TestSyncProfessions_ReturnsError_WhenFlagIsOnWithoutCredentials(t *testing.
 		}
 	}
 }
+
+func TestRunBlizzardAttunements_DoesNothing_WhenFlagIsOff(t *testing.T) {
+	// given the attunements flag is off and Blizzard credentials are missing
+	cfg := config{databaseURL: unreachableDatabase}
+
+	// when the attunements sync runs
+	err := runBlizzardAttunements(context.Background(), cfg)
+
+	// then I expect it to exit cleanly without touching the database
+	if err != nil {
+		t.Errorf("runBlizzardAttunements = %v, want nil", err)
+	}
+}
+
+func TestRunBlizzardAttunements_ReturnsErrorNamingOnlyTheSecret_WhenOnlyTheSecretIsMissing(t *testing.T) {
+	// given the attunements flag is on with a client id but no client secret
+	cfg := config{databaseURL: unreachableDatabase, blizzard: blizzardConfig{attunementsEnabled: true, clientID: "id"}}
+
+	// when the attunements sync runs
+	err := runBlizzardAttunements(context.Background(), cfg)
+
+	// then I expect an error naming the flag and the missing secret only
+	want := "SYNC_BLIZZARD_ATTUNEMENTS_ENABLED is true but these are not set: BLIZZARD_CLIENT_SECRET"
+	if err == nil || err.Error() != want {
+		t.Errorf("runBlizzardAttunements = %v, want %q", err, want)
+	}
+}

@@ -49,6 +49,7 @@ function ownedCharacter(id: string, name: string, secondaryName: string, isMain:
     gender: null,
     createdAt: '2026-10-01T12:00:00Z',
     professions: [],
+    attunements: [],
   }
 }
 
@@ -309,6 +310,26 @@ describe('Dashboard', () => {
     expect(await within(section).findByText('Mining 300')).toBeInTheDocument()
     expect(within(section).queryByRole('spinbutton')).not.toBeInTheDocument()
     expect(within(section).queryByRole('button', { name: /^(Add|Remove)/ })).not.toBeInTheDocument()
+  })
+
+  it("should show each character's raid attunement progress", async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(linkedMember)),
+      http.get('/api/me/characters', () =>
+        HttpResponse.json([
+          {
+            ...ownedCharacter('mine-1', 'Thundermane', 'Stormcaller', true),
+            attunements: [{ attunement: 'onyxia', completedSteps: 11, totalSteps: 14, attunedAt: null }],
+          },
+        ]),
+      ),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const section = await screen.findByRole('region', { name: 'Your characters' })
+    const badges = await within(section).findByRole('list', { name: 'Raid attunements' })
+    expect(within(badges).getByRole('listitem')).toHaveTextContent("Onyxia's Lair: 11 of 14 attunement quests done")
   })
 
   it('should show a specialization picker only for professions that have specializations', async () => {

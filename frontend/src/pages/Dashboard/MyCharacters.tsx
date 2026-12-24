@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { battlenetLinkUrl } from '../../api/auth'
 import { fetchMyRankRequests, myRankRequestsQueryKey } from '../../api/rankRequests'
 import { fetchMyCharacters } from '../../api/roster'
+import { AttunementBadges } from '../../components/AttunementBadges/AttunementBadges'
 import { classColor } from '../../lib/classColor'
 import { CharacterSpecializations } from './CharacterSpecializations'
 import { CharacterSpecs } from './CharacterSpecs'
@@ -61,6 +62,7 @@ export function MyCharacters() {
                         .join(' · ')}
                     </p>
                   )}
+                  <AttunementBadges attunements={character.attunements} />
                   <CharacterSpecializations character={character} fullName={fullName} />
                   {rankRequests.isSuccess && (
                     <RankRequestControl
@@ -82,7 +84,8 @@ export function MyCharacters() {
             Main or alt follows your guild rank in game, so ask an officer with a rank request to
             change it. Professions come from Battle.net. Specializations are set by hand, except where
             Battle.net reports one. A Blacksmithing specialization is filled in from completed quests
-            until you pick one. Raid teams are set by officers.
+            until you pick one. Raid attunements come from the quests Battle.net lists as completed. Raid
+            teams are set by officers.
           </p>
         </>
       )}

@@ -34,6 +34,15 @@ export interface CharacterProfession {
   specializationSource: SpecializationSource | null
 }
 
+// A raid attunement the character has at least started. attunedAt is null until the last
+// quest of the chain is done.
+export interface CharacterAttunement {
+  attunement: string
+  completedSteps: number
+  totalSteps: number
+  attunedAt: string | null
+}
+
 export interface Character {
   id: string
   name: string
@@ -57,6 +66,7 @@ export interface Character {
   gender: 'male' | 'female' | null
   createdAt: string
   professions: CharacterProfession[]
+  attunements: CharacterAttunement[]
 }
 
 // What a member may set on their own character; an empty string for spec2 and role2

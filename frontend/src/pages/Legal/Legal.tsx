@@ -92,9 +92,10 @@ export function Legal() {
           <li>
             Blizzard Battle.net signs you in when you link your account and tells us which
             characters are on it. We also read guild characters&apos; public professions, skill
-            levels and recipes from Blizzard and, for some blacksmiths, their completed quests. The
-            quests are only used to fill in a crafting specialization, and the quest list is not
-            stored.
+            levels and recipes from Blizzard, and the completed quests of some blacksmiths and
+            leatherworkers and of characters level 55 or higher. The quests are only used to fill
+            in a crafting specialization and to show raid attunement progress. We store the
+            specialization and the attunement progress, not the quest list.
           </li>
           <li>Render hosts the site and its database.</li>
         </ul>
