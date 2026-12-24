@@ -33,6 +33,16 @@ type Character struct {
 	Faction       *string               `db:"-"              json:"faction"`
 	CreatedAt     time.Time             `db:"created_at"     json:"createdAt"`
 	Professions   []CharacterProfession `db:"-" json:"professions"`
+	Attunements   []CharacterAttunement `db:"-" json:"attunements"`
+}
+
+// CharacterAttunement is a raid attunement the character has at least started, as the
+// blizzard-attunements sync stored it. AttunedAt is nil until the last quest is done.
+type CharacterAttunement struct {
+	Attunement     string     `db:"attunement"      json:"attunement"`
+	CompletedSteps int        `db:"completed_steps" json:"completedSteps"`
+	TotalSteps     int        `db:"total_steps"     json:"totalSteps"`
+	AttunedAt      *time.Time `db:"attuned_at"      json:"attunedAt"`
 }
 
 type CharacterProfession struct {
@@ -80,10 +90,42 @@ func (r *Repo) list(ctx context.Context, owner *uuid.UUID) ([]Character, error) 
 	if err != nil {
 		return nil, err
 	}
+	attunements, err := r.attunementsByCharacter(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
 	for i := range characters {
 		characters[i].Professions = append([]CharacterProfession{}, professions[characters[i].ID]...)
+		characters[i].Attunements = append([]CharacterAttunement{}, attunements[characters[i].ID]...)
 	}
 	return characters, nil
+}
+
+// attunementsByCharacter returns every character's stored attunements, by key. Characters
+// without any are absent from the map, so callers get empty slices.
+func (r *Repo) attunementsByCharacter(ctx context.Context, only *uuid.UUID) (map[uuid.UUID][]CharacterAttunement, error) {
+	const query = `
+		SELECT character_id, attunement, completed_steps, total_steps, attuned_at
+		FROM character_attunements
+		WHERE $1::uuid IS NULL OR character_id = $1
+		ORDER BY attunement ASC`
+
+	var rows []struct {
+		CharacterID uuid.UUID `db:"character_id"`
+		CharacterAttunement
+	}
+	if err := r.db.SelectContext(ctx, &rows, query, only); err != nil {
+		return nil, fmt.Errorf("select attunements: %w", err)
+	}
+
+	byCharacter := make(map[uuid.UUID][]CharacterAttunement)
+	for _, row := range rows {
+		if row.AttunedAt != nil {
+			row.AttunedAt = new(row.AttunedAt.UTC())
+		}
+		byCharacter[row.CharacterID] = append(byCharacter[row.CharacterID], row.CharacterAttunement)
+	}
+	return byCharacter, nil
 }
 
 // professionsByCharacter returns every character's professions, highest skill first.
@@ -150,6 +192,7 @@ func (r *Repo) Create(ctx context.Context, c Character, professions []string) (C
 		return Character{}, err
 	}
 	created.Professions = append([]CharacterProfession{}, stored[created.ID]...)
+	created.Attunements = []CharacterAttunement{}
 	return created, nil
 }
 
@@ -228,6 +271,11 @@ func (r *Repo) Update(ctx context.Context, id uuid.UUID, owner *uuid.UUID, req U
 		return Character{}, err
 	}
 	updated.Professions = append([]CharacterProfession{}, stored[id]...)
+	attunements, err := r.attunementsByCharacter(ctx, &id)
+	if err != nil {
+		return Character{}, err
+	}
+	updated.Attunements = append([]CharacterAttunement{}, attunements[id]...)
 	return updated, nil
 }
 

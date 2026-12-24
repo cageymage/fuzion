@@ -198,11 +198,11 @@ describe('Legal', () => {
     )
   })
 
-  it("should say completed quests are read only to fill in a blacksmith's specialization when the page renders", () => {
+  it('should say completed quests are read only for crafting specializations and raid attunement progress when the page renders', () => {
     renderWithProviders(<Legal />)
 
     expect(screen.getByRole('region', { name: 'Privacy policy' })).toHaveTextContent(
-      "Blizzard Battle.net signs you in when you link your account and tells us which characters are on it. We also read guild characters' public professions, skill levels and recipes from Blizzard and, for some blacksmiths, their completed quests. The quests are only used to fill in a crafting specialization, and the quest list is not stored.",
+      "Blizzard Battle.net signs you in when you link your account and tells us which characters are on it. We also read guild characters' public professions, skill levels and recipes from Blizzard, and the completed quests of some blacksmiths and leatherworkers and of characters level 55 or higher. The quests are only used to fill in a crafting specialization and to show raid attunement progress. We store the specialization and the attunement progress, not the quest list.",
     )
   })
 

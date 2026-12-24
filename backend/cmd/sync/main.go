@@ -15,7 +15,9 @@ import (
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 
+	"github.com/cageymage/fuzion/backend/internal/attunements"
 	"github.com/cageymage/fuzion/backend/internal/blizzard"
+	"github.com/cageymage/fuzion/backend/internal/clock"
 	"github.com/cageymage/fuzion/backend/internal/professions"
 	"github.com/cageymage/fuzion/backend/internal/roster"
 	"github.com/cageymage/fuzion/backend/internal/streams"
@@ -24,7 +26,7 @@ import (
 	"github.com/cageymage/fuzion/backend/internal/youtube"
 )
 
-const usage = "usage: sync twitch|youtube|blizzard-roster|blizzard-professions"
+const usage = "usage: sync twitch|youtube|blizzard-roster|blizzard-professions|blizzard-attunements"
 
 func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -42,6 +44,8 @@ func main() {
 		run = runYouTube
 	case "blizzard-professions":
 		run = runBlizzardProfessions
+	case "blizzard-attunements":
+		run = runBlizzardAttunements
 	case "blizzard-roster":
 		run = runBlizzardRoster
 	default:
@@ -138,6 +142,24 @@ func runBlizzardProfessions(ctx context.Context, cfg config) error {
 	defer db.Close()
 
 	return professions.NewSyncBlizzardProfessions(professions.NewRepo(db), newBlizzardClient(cfg.blizzard), synclog.NewRepo(db)).Run(ctx)
+}
+
+func runBlizzardAttunements(ctx context.Context, cfg config) error {
+	if !cfg.blizzard.attunementsEnabled {
+		slog.Info("sync blizzard-attunements disabled: SYNC_BLIZZARD_ATTUNEMENTS_ENABLED is not true")
+		return nil
+	}
+	if err := cfg.blizzard.validateCredentials("SYNC_BLIZZARD_ATTUNEMENTS_ENABLED"); err != nil {
+		return err
+	}
+
+	db, err := sqlx.ConnectContext(ctx, "pgx", cfg.databaseURL)
+	if err != nil {
+		return fmt.Errorf("connect to database: %w", err)
+	}
+	defer db.Close()
+
+	return attunements.NewSyncBlizzardAttunements(attunements.NewRepo(db), newBlizzardClient(cfg.blizzard), synclog.NewRepo(db), clock.System{}).Run(ctx)
 }
 
 func newBlizzardClient(cfg blizzardConfig) *blizzard.Client {

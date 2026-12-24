@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import warcraftLogsLogo from '../../assets/warcraft-logs.png'
+import { AttunementBadges } from '../../components/AttunementBadges/AttunementBadges'
 import { LoadingPlaceholder, Skeleton } from '../../components/Skeleton/Skeleton'
 import { useCurrentUser } from '../../hooks/useCurrentUser'
 import { classColor } from '../../lib/classColor'
@@ -297,6 +298,7 @@ export function Roster() {
                     <SortHeader label="Raid Team" sortKey="raidTeam" sort={sort} onSort={toggleSort} />
                     <SortHeader label="Rank" sortKey="rank" sort={sort} onSort={toggleSort} />
                     <th scope="col">Professions</th>
+                    <th scope="col">Attunements</th>
                     {canManage && (
                       <th scope="col">
                         <span className={styles.visuallyHidden}>Actions</span>
@@ -336,6 +338,9 @@ export function Roster() {
                             />
                           ))}
                         </span>
+                      </td>
+                      <td>
+                        <AttunementBadges attunements={character.attunements} />
                       </td>
                       {canManage && (
                         <td>

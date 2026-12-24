@@ -206,6 +206,7 @@ const myCharacters: Character[] = [
     gender: null,
     createdAt: '2026-10-01T12:00:00Z',
     professions: [{ id: 'mining-row', profession: 'Mining', skillLevel: 300, specialization: null, specializationSource: null }],
+    attunements: [{ attunement: 'onyxia', completedSteps: 14, totalSteps: 14, attunedAt: '2026-12-10T12:00:00Z' }],
   },
   {
     id: 'mine-2',
@@ -227,6 +228,7 @@ const myCharacters: Character[] = [
     gender: null,
     createdAt: '2026-10-01T12:00:00Z',
     professions: [],
+    attunements: [],
   },
 ]
 
@@ -309,6 +311,7 @@ const rosterCharacters: Character[] = [
     gender: null,
     createdAt: new Date().toISOString(),
     professions: [{ id: 'mining-row', profession: 'Mining', skillLevel: 300, specialization: null, specializationSource: null }, { id: 'blacksmithing-row', profession: 'Blacksmithing', skillLevel: 275, specialization: null, specializationSource: null }],
+    attunements: [{ attunement: 'onyxia', completedSteps: 14, totalSteps: 14, attunedAt: '2026-12-10T12:00:00Z' }],
   },
   {
     id: 'char-2',
@@ -330,6 +333,7 @@ const rosterCharacters: Character[] = [
     gender: null,
     createdAt: new Date().toISOString(),
     professions: [{ id: 'herbalism-row', profession: 'Herbalism', skillLevel: 225, specialization: null, specializationSource: null }, { id: 'alchemy-row', profession: 'Alchemy', skillLevel: 150, specialization: null, specializationSource: null }],
+    attunements: [{ attunement: 'onyxia', completedSteps: 11, totalSteps: 14, attunedAt: null }],
   },
   {
     id: 'char-3',
@@ -351,6 +355,7 @@ const rosterCharacters: Character[] = [
     gender: null,
     createdAt: new Date().toISOString(),
     professions: [],
+    attunements: [],
   },
   {
     id: 'char-4',
@@ -372,6 +377,7 @@ const rosterCharacters: Character[] = [
     gender: null,
     createdAt: new Date().toISOString(),
     professions: [],
+    attunements: [],
   },
   {
     id: 'char-5',
@@ -393,6 +399,7 @@ const rosterCharacters: Character[] = [
     gender: null,
     createdAt: new Date().toISOString(),
     professions: [],
+    attunements: [],
   },
   {
     id: 'char-6',
@@ -414,6 +421,7 @@ const rosterCharacters: Character[] = [
     gender: null,
     createdAt: new Date().toISOString(),
     professions: [],
+    attunements: [],
   },
 ]
 

@@ -27,6 +27,7 @@ const ragnok: Character = {
   gender: null,
   createdAt: '2026-01-01T00:00:00.000Z',
   professions: [],
+  attunements: [],
 }
 
 const selene: Character = {
@@ -345,6 +346,33 @@ describe('Roster', () => {
 })
 
 describe('Roster race and level', () => {
+  it("should show an Onyxia badge in the character's row when the character is attuned", async () => {
+    const attuned: Character = {
+      ...ragnok,
+      attunements: [{ attunement: 'onyxia', completedSteps: 14, totalSteps: 14, attunedAt: '2026-12-10T12:00:00Z' }],
+    }
+    server.use(http.get('/api/roster', () => HttpResponse.json([attuned, selene])))
+
+    renderWithProviders(<Roster />)
+
+    const row = (await screen.findByText('Ragnok')).closest('tr') as HTMLElement
+    expect(within(row).getByRole('listitem')).toHaveTextContent("Onyxia's Lair: attuned")
+    const seleneRow = screen.getByText('Selene').closest('tr') as HTMLElement
+    expect(within(seleneRow).queryByRole('list', { name: 'Raid attunements' })).not.toBeInTheDocument()
+  })
+
+  it('should show the completed quest count when the character is partway through the Onyxia chain', async () => {
+    const partway: Character = {
+      ...ragnok,
+      attunements: [{ attunement: 'onyxia', completedSteps: 11, totalSteps: 14, attunedAt: null }],
+    }
+    server.use(http.get('/api/roster', () => HttpResponse.json([partway])))
+
+    renderWithProviders(<Roster />)
+
+    expect(await screen.findByText('Ony 11/14')).toBeInTheDocument()
+  })
+
   it('should show the race as an icon with the race name as its accessible name when the character has a race', async () => {
     server.use(http.get('/api/roster', () => HttpResponse.json([{ ...ragnok, race: 'Orc', level: 60, faction: 'Horde' }])))
 
@@ -426,6 +454,7 @@ describe('Roster race and level', () => {
       'Raid Team',
       'Rank ▲',
       'Professions',
+      'Attunements',
     ])
   })
 
