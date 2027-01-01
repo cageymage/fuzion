@@ -28,10 +28,16 @@ const (
 )
 
 var specializations = map[string][]string{
-	// Axesmith, Hammersmith and Swordsmith are each a kind of Weaponsmith.
 	"Blacksmithing":  {"Armorsmith", "Weaponsmith", "Axesmith", "Hammersmith", "Swordsmith"},
 	"Engineering":    {"Gnomish", "Goblin"},
 	"Leatherworking": {"Dragonscale", "Elemental", "Tribal"},
+}
+
+// parentSpecializations names the specialization each sub-specialization is a kind of.
+var parentSpecializations = map[string]string{
+	"Axesmith":    "Weaponsmith",
+	"Hammersmith": "Weaponsmith",
+	"Swordsmith":  "Weaponsmith",
 }
 
 // Blizzard names the engineering specializations after the crafter. "Gnomish Engineer" is
@@ -67,16 +73,24 @@ var specializationQuests = map[int]professionSpecialization{
 // recipe id. A crafter can have every specialization quest of a kind marked completed but
 // learns only one specialization's recipes.
 //
-// The Blacksmithing entries are the plans each Weaponsmith sub-specialization quest rewards.
-// Wowhead Forever states no requirement for them, so their lock is inferred.
+// The Blacksmithing entries are Weaponsmith sub-specialization plans, each known in guild
+// data only by smiths of that sub-specialization. Dawn's Edge, the Axesmith quest reward,
+// is known by no one yet, so its id and lock are unconfirmed.
 //
 // The Leatherworking entries come from Wowhead Forever's "Requires ... Leatherworking"
 // lines. Ironfeather Breastplate, Ironfeather Shoulders and Shifting Cloak are locked too,
 // but which specialization they need is not yet confirmed.
 var specializationRecipes = map[int]professionSpecialization{
-	9440: {"Blacksmithing", "Axesmith"},    // Dawn's Edge
-	9442: {"Blacksmithing", "Hammersmith"}, // Enchanted Battlehammer
-	9443: {"Blacksmithing", "Swordsmith"},  // Blazing Rapier
+	9440:  {"Blacksmithing", "Axesmith"},    // Dawn's Edge
+	9442:  {"Blacksmithing", "Hammersmith"}, // Enchanted Battlehammer
+	9443:  {"Blacksmithing", "Swordsmith"},  // Blazing Rapier
+	9445:  {"Blacksmithing", "Hammersmith"}, // Serenity
+	9447:  {"Blacksmithing", "Swordsmith"},  // Corruption
+	9450:  {"Blacksmithing", "Hammersmith"}, // Hammer of the Titans
+	9451:  {"Blacksmithing", "Swordsmith"},  // Arcanite Champion
+	9453:  {"Blacksmithing", "Swordsmith"},  // Frostguard
+	9454:  {"Blacksmithing", "Hammersmith"}, // Masterwork Stormhammer
+	13842: {"Blacksmithing", "Hammersmith"}, // Persuader
 
 	5683:  {"Leatherworking", "Dragonscale"}, // Dragonscale Gauntlets
 	5702:  {"Leatherworking", "Dragonscale"}, // Dragonscale Breastplate

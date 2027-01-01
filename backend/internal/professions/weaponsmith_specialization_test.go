@@ -13,6 +13,7 @@ var (
 	blazingRapier         = fakeRecipe{9443, "Blazing Rapier"}
 	enchantedBattlehammer = fakeRecipe{9442, "Enchanted Battlehammer"}
 	dawnsEdge             = fakeRecipe{9440, "Dawn's Edge"}
+	frostguard            = fakeRecipe{9453, "Frostguard"}
 )
 
 func TestSyncBlizzardProfessions_StoresTheSubSpecialization_WhenTheWeaponsmithKnowsItsLockedRecipe(t *testing.T) {
@@ -22,6 +23,7 @@ func TestSyncBlizzardProfessions_StoresTheSubSpecialization_WhenTheWeaponsmithKn
 		specialization string
 	}{
 		{"swordsmith", blazingRapier, "Swordsmith"},
+		{"swordsmith trainer plan", frostguard, "Swordsmith"},
 		{"hammersmith", enchantedBattlehammer, "Hammersmith"},
 		{"axesmith", dawnsEdge, "Axesmith"},
 	}

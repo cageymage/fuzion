@@ -88,8 +88,7 @@ func (j *SyncBlizzardProfessions) sync(ctx context.Context) (string, error) {
 // recipeSpecializations maps each profession to the specialization its known locked recipes
 // name, and returns every profession those recipes settle. Unlearning a profession drops its
 // recipes, so they show the current choice over any quest. Locked recipes from more than one
-// specialization settle the profession with none, except in Blacksmithing: its locked recipes
-// all belong to Weaponsmith sub-specializations, so any of them still shows a Weaponsmith.
+// specialization settle the profession with the parent they all share, or with none.
 func recipeSpecializations(slug string, known []blizzard.CharacterProfession) (map[string]string, map[string]bool) {
 	var matches []professionSpecialization
 	for _, p := range known {
@@ -107,11 +106,28 @@ func recipeSpecializations(slug string, known []blizzard.CharacterProfession) (m
 	for _, profession := range ambiguous {
 		slog.Warn("character knows recipes for more than one specialization", "character", slug, "profession", profession)
 		settled[profession] = true
-		if profession == "Blacksmithing" {
-			found[profession] = "Weaponsmith"
+		if parent, ok := sharedParent(matches, profession); ok {
+			found[profession] = parent
 		}
 	}
 	return found, settled
+}
+
+// sharedParent returns false unless every match for the profession is a sub-specialization
+// of the same parent.
+func sharedParent(matches []professionSpecialization, profession string) (string, bool) {
+	parent := ""
+	for _, m := range matches {
+		if m.Profession != profession {
+			continue
+		}
+		p, ok := parentSpecializations[m.Specialization]
+		if !ok || (parent != "" && p != parent) {
+			return "", false
+		}
+		parent = p
+	}
+	return parent, parent != ""
 }
 
 // questSpecializations maps each profession the recipes did not settle to the specialization

@@ -26,7 +26,8 @@ export const secondaryProfessions =['Cooking', 'Fishing', 'First Aid'] as const
 
 export type PrimaryProfession = (typeof primaryProfessions)[number]
 
-// Mirrors specializations in backend/internal/professions/specialization.go, which is the source of truth.
+// specializations and parentSpecializations mirror the maps of the same names in
+// backend/internal/professions/specialization.go, which is the source of truth.
 const specializations: Partial<Record<string, readonly string[]>> = {
   Blacksmithing: ['Armorsmith', 'Weaponsmith', 'Axesmith', 'Hammersmith', 'Swordsmith'],
   Engineering: ['Gnomish', 'Goblin'],
