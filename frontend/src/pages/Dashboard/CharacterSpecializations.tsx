@@ -39,7 +39,7 @@ function SpecializationForm({ profession, fullName }: SpecializationFormProps) {
       <label className={styles.specField}>
         <span>
           {profession.profession} specialization
-          {profession.specializationSource === 'quest' && ' (from completed quests)'}
+          {profession.specializationSource === 'quest' && ' (from quests and recipes)'}
         </span>
         <select className={styles.select} value={value} onChange={(event) => setValue(event.target.value)}>
           <option value="">None</option>

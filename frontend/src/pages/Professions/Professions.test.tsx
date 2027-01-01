@@ -342,6 +342,9 @@ describe('Professions', () => {
       'All (2)',
       'Armorsmith (0)',
       'Weaponsmith (1)',
+      'Axesmith (0)',
+      'Hammersmith (0)',
+      'Swordsmith (0)',
     ])
     expect(within(filter).getByRole('button', { name: 'All (2)' })).toHaveAttribute('aria-pressed', 'true')
   })
@@ -426,6 +429,54 @@ describe('Professions', () => {
 
     const panel = await screen.findByRole('tabpanel', { name: 'Blacksmithing (1)' })
     expect(within(panel).getByText('Brannoch')).toBeInTheDocument()
+  })
+
+  const swordsmithAeliana: ProfessionEntry = { id: 'p11', profession: 'Blacksmithing', skillLevel: 300, specialization: 'Swordsmith', specializationSource: 'quest', character: aeliana }
+
+  it('should show the sub-specialization after the name when the blacksmith has one', async () => {
+    respondWith([swordsmithAeliana])
+
+    renderWithProviders(<Professions />)
+
+    const panel = await screen.findByRole('tabpanel', { name: 'Blacksmithing (1)' })
+    expect(within(panel).getByRole('listitem')).toHaveTextContent('(Swordsmith)')
+  })
+
+  it('should list sub-specialists with the weaponsmiths when the Weaponsmith filter is clicked', async () => {
+    respondWith([smithingZephyrion, weaponsmithBrannoch, swordsmithAeliana])
+    const user = userEvent.setup()
+    renderWithProviders(<Professions />)
+
+    await user.click(await screen.findByRole('button', { name: 'Weaponsmith (2)' }))
+
+    const panel = screen.getByRole('tabpanel', { name: 'Blacksmithing (3)' })
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(2)
+    expect(within(panel).getByText('Brannoch')).toBeInTheDocument()
+    expect(within(panel).getByText('Aeliana')).toBeInTheDocument()
+  })
+
+  it('should list only that sub-specialization when its filter is clicked', async () => {
+    respondWith([weaponsmithBrannoch, swordsmithAeliana])
+    const user = userEvent.setup()
+    renderWithProviders(<Professions />)
+
+    await user.click(await screen.findByRole('button', { name: 'Swordsmith (1)' }))
+
+    const panel = screen.getByRole('tabpanel', { name: 'Blacksmithing (2)' })
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(1)
+    expect(within(panel).getByText('Aeliana')).toBeInTheDocument()
+  })
+
+  it('should find sub-specialists when the search text is weaponsmith', async () => {
+    respondWith([smithingZephyrion, swordsmithAeliana])
+    const user = userEvent.setup()
+    renderWithProviders(<Professions />)
+    await screen.findByRole('tab', { name: 'Blacksmithing (2)' })
+
+    await user.type(screen.getByRole('searchbox', { name: 'Search' }), 'weaponsmith')
+
+    const panel = await screen.findByRole('tabpanel', { name: 'Blacksmithing (1)' })
+    expect(within(panel).getByText('Aeliana')).toBeInTheDocument()
   })
 
   it('should link to the dashboard for setting a specialization when the selected profession has specializations', async () => {

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { classColor } from '../../lib/classColor'
-import { specializationsOf } from '../../lib/professions'
+import { hasSpecialization, specializationsOf } from '../../lib/professions'
 import type { ProfessionEntry } from '../../types/professions'
 import { CharacterRecipes } from './CharacterRecipes'
 import { CrafterResults } from './CrafterResults'
@@ -49,8 +49,11 @@ export function Professions() {
   const activeGroup = groups.find((group) => group.profession === activeTab)
   const activeEntries = activeGroup?.entries ?? []
   const activeSpecializations = activeTab === null ? [] : specializationsOf(activeTab)
-  const filteredEntries = activeEntries.filter((entry) => entry.specialization === specializationFilter)
-  const filtering = specializationFilter !== null && filteredEntries.length > 0
+  const filteredEntries =
+    specializationFilter === null
+      ? []
+      : activeEntries.filter((entry) => hasSpecialization(entry.specialization, specializationFilter))
+  const filtering = filteredEntries.length > 0
   const shownEntries = filtering ? filteredEntries : activeEntries
 
   return (

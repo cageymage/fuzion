@@ -80,6 +80,22 @@ func TestSetSpecialization_StoresAManualValue_WhenTheOwnerPicksOne(t *testing.T)
 	}
 }
 
+func TestSetSpecialization_StoresASubSpecialization_WhenTheOwnerPicksOne(t *testing.T) {
+	// given I own Aeliana, a blacksmith
+	db := testutil.DB(t)
+	srv := testutil.NewServer(t, db)
+	seedOwnedCharacter(t, db, srv)
+
+	// when I set her Blacksmithing specialization to Swordsmith
+	resp := srv.Patch(t, "/api/professions/"+aelianaBlacksmithing+"/specialization", map[string]any{"specialization": "Swordsmith"})
+
+	// then I expect it stored as a manual entry
+	resp.RequireStatus(t, http.StatusOK)
+	if diff := cmp.Diff(storedSpecialization{ptr("Swordsmith"), ptr("manual")}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
+		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
+	}
+}
+
 func TestSetSpecialization_StoresNoneAsAManualChoice_WhenTheOwnerSendsNull(t *testing.T) {
 	// given I own Aeliana, whose Weaponsmith specialization was set by hand
 	db := testutil.DB(t)
@@ -174,7 +190,7 @@ func TestSetSpecialization_ReturnsBadRequest_WhenItBelongsToAnotherProfession(t 
 	resp := srv.Patch(t, "/api/professions/"+aelianaBlacksmithing+"/specialization", map[string]any{"specialization": "Tribal"})
 
 	// then I expect a 400 and nothing stored
-	requireError(t, resp, http.StatusBadRequest, "specialization: must be one of Armorsmith, Weaponsmith")
+	requireError(t, resp, http.StatusBadRequest, "specialization: must be one of Armorsmith, Weaponsmith, Axesmith, Hammersmith, Swordsmith")
 	if diff := cmp.Diff(storedSpecialization{}, specializationOf(t, db, aelianaBlacksmithing)); diff != "" {
 		t.Errorf("unexpected stored specialization (-want +got):\n%s", diff)
 	}

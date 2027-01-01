@@ -84,7 +84,7 @@ export function MyCharacters() {
             Main or alt follows your guild rank in game, so ask an officer with a rank request to
             change it. Professions come from Battle.net. Specializations are set by hand, except where
             Battle.net reports one. A Blacksmithing specialization is filled in from completed quests
-            until you pick one. Raid attunements come from the quests Battle.net lists as completed. Raid
+            and known recipes until you pick one. Raid attunements come from the quests Battle.net lists as completed. Raid
             teams are set by officers.
           </p>
         </>

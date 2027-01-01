@@ -1,9 +1,7 @@
 package professions_test
 
 import (
-	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -29,48 +27,9 @@ var (
 	heavyArmorKit               = fakeRecipe{2199, "Heavy Armor Kit"}
 )
 
-type fakeLeatherworker struct {
-	srv         *httptest.Server
-	questsAsked *int
-}
-
-// newFakeBlizzardLeatherworker serves Terrorskull as a skill 300 leatherworker with no
-// specialization in the professions response, as Forever does. Completed quests answer
-// with questStatus, listing the given ids when it is 200.
-func newFakeBlizzardLeatherworker(t *testing.T, recipes []fakeRecipe, questStatus int, completed ...int) fakeLeatherworker {
+func newFakeBlizzardLeatherworker(t *testing.T, recipes []fakeRecipe, questStatus int, completed ...int) fakeCrafter {
 	t.Helper()
-
-	questsAsked := 0
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /token", func(w http.ResponseWriter, r *http.Request) {
-		json.NewEncoder(w).Encode(map[string]any{"access_token": "app-token"})
-	})
-	mux.HandleFunc("GET /profile/wow/character/terrorskull-gloomstep/professions", func(w http.ResponseWriter, r *http.Request) {
-		known := []map[string]any{}
-		for _, recipe := range recipes {
-			known = append(known, map[string]any{"id": recipe.id, "name": recipe.name})
-		}
-		leatherworking := map[string]any{
-			"profession": map[string]any{"name": "Leatherworking"},
-			"tiers":      []map[string]any{{"skill_points": 300, "known_recipes": known}},
-		}
-		json.NewEncoder(w).Encode(map[string]any{"primaries": []any{leatherworking}, "secondaries": []any{}})
-	})
-	mux.HandleFunc("GET /profile/wow/character/terrorskull-gloomstep/quests/completed", func(w http.ResponseWriter, r *http.Request) {
-		questsAsked++
-		if questStatus != http.StatusOK {
-			http.Error(w, "blizzard says no", questStatus)
-			return
-		}
-		quests := []map[string]any{}
-		for _, id := range completed {
-			quests = append(quests, map[string]any{"id": id, "name": "Quest"})
-		}
-		json.NewEncoder(w).Encode(map[string]any{"quests": quests})
-	})
-	srv := httptest.NewServer(mux)
-	t.Cleanup(srv.Close)
-	return fakeLeatherworker{srv: srv, questsAsked: &questsAsked}
+	return newFakeBlizzardCrafter(t, "Leatherworking", recipes, questStatus, completed...)
 }
 
 func seedLeatherworker(db *sqlx.DB) {

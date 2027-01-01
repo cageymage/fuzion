@@ -349,6 +349,9 @@ describe('Dashboard', () => {
       'None',
       'Armorsmith',
       'Weaponsmith',
+      'Axesmith',
+      'Hammersmith',
+      'Swordsmith',
     ])
     expect(screen.queryByRole('combobox', { name: 'Mining specialization' })).not.toBeInTheDocument()
   })
@@ -409,7 +412,7 @@ describe('Dashboard', () => {
     expect(screen.queryByRole('combobox', { name: 'Blacksmithing specialization' })).not.toBeInTheDocument()
   })
 
-  it('should offer the picker with the quest value selected when the specialization comes from completed quests', async () => {
+  it('should offer the picker with the quest value selected when the specialization comes from quests or recipes', async () => {
     server.use(
       http.get('/api/auth/me', () => HttpResponse.json(linkedMember)),
       http.get('/api/me/characters', () =>
@@ -419,9 +422,23 @@ describe('Dashboard', () => {
 
     renderWithProviders(<Dashboard />, '/dashboard')
 
-    const picker = await screen.findByRole('combobox', { name: 'Blacksmithing specialization (from completed quests)' })
+    const picker = await screen.findByRole('combobox', { name: 'Blacksmithing specialization (from quests and recipes)' })
     expect(picker).toBeEnabled()
     expect(picker).toHaveValue('Weaponsmith')
+  })
+
+  it('should show the sub-specialization selected when the character has one', async () => {
+    server.use(
+      http.get('/api/auth/me', () => HttpResponse.json(linkedMember)),
+      http.get('/api/me/characters', () =>
+        HttpResponse.json([smith({ specialization: 'Swordsmith', specializationSource: 'quest' })]),
+      ),
+    )
+
+    renderWithProviders(<Dashboard />, '/dashboard')
+
+    const picker = await screen.findByRole('combobox', { name: 'Blacksmithing specialization (from quests and recipes)' })
+    expect(picker).toHaveValue('Swordsmith')
   })
 
   it("should show the server's message when saving the specialization fails", async () => {
@@ -451,13 +468,13 @@ describe('Dashboard', () => {
     ).toBeInTheDocument()
   })
 
-  it('should explain that a Blacksmithing specialization is filled in from completed quests', async () => {
+  it('should explain that a Blacksmithing specialization is filled in from completed quests and known recipes', async () => {
     server.use(http.get('/api/auth/me', () => HttpResponse.json(linkedMember)))
 
     renderWithProviders(<Dashboard />, '/dashboard')
 
     expect(
-      await screen.findByText(/A Blacksmithing specialization is filled in from completed quests until you pick one\./),
+      await screen.findByText(/A Blacksmithing specialization is filled in from completed quests and known recipes until you pick one\./),
     ).toBeInTheDocument()
   })
 
