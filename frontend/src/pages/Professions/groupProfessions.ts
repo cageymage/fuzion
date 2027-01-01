@@ -1,3 +1,4 @@
+import { impliedSpecializations } from '../../lib/professions'
 import type { ProfessionEntry } from '../../types/professions'
 
 export interface ProfessionGroup {
@@ -11,7 +12,8 @@ export function crafterKey(profession: string, characterId: string): string {
 }
 
 function matches(entry: ProfessionEntry, query: string): boolean {
-  return [entry.character.name, entry.character.secondaryName, entry.specialization ?? ''].some((text) =>
+  const specializations = entry.specialization ? impliedSpecializations(entry.specialization) : []
+  return [entry.character.name, entry.character.secondaryName, ...specializations].some((text) =>
     text.toLowerCase().includes(query),
   )
 }

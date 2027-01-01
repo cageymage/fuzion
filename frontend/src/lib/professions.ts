@@ -28,13 +28,29 @@ export type PrimaryProfession = (typeof primaryProfessions)[number]
 
 // Mirrors specializations in backend/internal/professions/specialization.go, which is the source of truth.
 const specializations: Partial<Record<string, readonly string[]>> = {
-  Blacksmithing: ['Armorsmith', 'Weaponsmith'],
+  Blacksmithing: ['Armorsmith', 'Weaponsmith', 'Axesmith', 'Hammersmith', 'Swordsmith'],
   Engineering: ['Gnomish', 'Goblin'],
   Leatherworking: ['Dragonscale', 'Elemental', 'Tribal'],
 }
 
+const parentSpecializations: Partial<Record<string, string>> = {
+  Axesmith: 'Weaponsmith',
+  Hammersmith: 'Weaponsmith',
+  Swordsmith: 'Weaponsmith',
+}
+
 export function specializationsOf(profession: string): readonly string[] {
   return specializations[profession] ?? []
+}
+
+// The specialization a character holds, followed by the one it is a kind of.
+export function impliedSpecializations(held: string): string[] {
+  const parent = parentSpecializations[held]
+  return parent ? [held, parent] : [held]
+}
+
+export function hasSpecialization(held: string | null, wanted: string): boolean {
+  return held !== null && impliedSpecializations(held).includes(wanted)
 }
 
 export function isPrimaryProfession(name: string): name is PrimaryProfession {

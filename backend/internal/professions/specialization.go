@@ -28,7 +28,8 @@ const (
 )
 
 var specializations = map[string][]string{
-	"Blacksmithing":  {"Armorsmith", "Weaponsmith"},
+	// Axesmith, Hammersmith and Swordsmith are each a kind of Weaponsmith.
+	"Blacksmithing":  {"Armorsmith", "Weaponsmith", "Axesmith", "Hammersmith", "Swordsmith"},
 	"Engineering":    {"Gnomish", "Goblin"},
 	"Leatherworking": {"Dragonscale", "Elemental", "Tribal"},
 }
@@ -63,11 +64,20 @@ var specializationQuests = map[int]professionSpecialization{
 }
 
 // specializationRecipes holds the recipes only one specialization can learn, by Blizzard's
-// recipe id, from Wowhead Forever's "Requires ... Leatherworking" lines. A leatherworker can
-// complete every specialization's quest but learns only one specialization's recipes.
-// Ironfeather Breastplate, Ironfeather Shoulders and Shifting Cloak are locked too, but
-// which specialization they need is not yet confirmed.
+// recipe id. A crafter can have every specialization quest of a kind marked completed but
+// learns only one specialization's recipes.
+//
+// The Blacksmithing entries are the plans each Weaponsmith sub-specialization quest rewards.
+// Wowhead Forever states no requirement for them, so their lock is inferred.
+//
+// The Leatherworking entries come from Wowhead Forever's "Requires ... Leatherworking"
+// lines. Ironfeather Breastplate, Ironfeather Shoulders and Shifting Cloak are locked too,
+// but which specialization they need is not yet confirmed.
 var specializationRecipes = map[int]professionSpecialization{
+	9440: {"Blacksmithing", "Axesmith"},    // Dawn's Edge
+	9442: {"Blacksmithing", "Hammersmith"}, // Enchanted Battlehammer
+	9443: {"Blacksmithing", "Swordsmith"},  // Blazing Rapier
+
 	5683:  {"Leatherworking", "Dragonscale"}, // Dragonscale Gauntlets
 	5702:  {"Leatherworking", "Dragonscale"}, // Dragonscale Breastplate
 	10760: {"Leatherworking", "Dragonscale"}, // Green Dragonscale Breastplate

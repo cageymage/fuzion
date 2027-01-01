@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { hasSpecialization } from '../../lib/professions'
 import type { ProfessionEntry } from '../../types/professions'
 import styles from './Professions.module.css'
 
@@ -22,7 +23,7 @@ export function SpecializationFilter({ specializations, entries, selected, onSel
           All ({entries.length})
         </button>
         {specializations.map((specialization) => {
-          const count = entries.filter((entry) => entry.specialization === specialization).length
+          const count = entries.filter((entry) => hasSpecialization(entry.specialization, specialization)).length
           return (
             <button
               key={specialization}

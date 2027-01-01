@@ -134,10 +134,14 @@ It uses the same `BLIZZARD_*` settings as the roster sync and skips characters w
 the guild or still have the `Unset` secondary name. Blizzard wins per profession: each
 profession it reports is written with its skill level, replacing an officer's number,
 while professions it does not report keep the officer's row. A specialization Blizzard
-reports is stored with source `blizzard` and replaces any other. When it reports none for a
-Blacksmithing skill of 200 or higher, the sync reads the character's completed quests and
-stores the matching specialization with source `quest`; quests for both give none. When
-neither gives one, a stored `blizzard` or `quest` value is cleared. A manual choice,
+reports is stored with source `blizzard` and replaces any other. When it reports none, the
+sync detects one and stores it with source `quest`. A recipe only one specialization can
+learn decides first; recipes for two Leatherworking specializations give none, and recipes
+for two Weaponsmith sub-specializations give `Weaponsmith`. Without such a recipe, for a
+Blacksmithing or Leatherworking skill of 200 or higher, the sync reads the character's
+completed quests; quests for two specializations give none. `Axesmith`, `Hammersmith` and
+`Swordsmith` are Weaponsmith sub-specializations, detected from recipes only. When neither
+source gives one, a stored `blizzard` or `quest` value is cleared. A manual choice,
 including none, is never replaced by a quest value or cleared by the sync. If the quest
 lookup fails, a stored `quest` value is kept, the run carries on and the failure is counted
 in the `sync_log` message. A name the site does not know is logged and treated as none.

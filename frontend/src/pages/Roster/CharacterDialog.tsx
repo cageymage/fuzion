@@ -228,7 +228,7 @@ export function CharacterDialog({ character, onClose }: CharacterDialogProps) {
             <label key={id} className={styles.field}>
               <span>
                 {profession} specialization{specializationSource === 'blizzard' && ' (from Battle.net)'}
-                {specializationSource === 'quest' && ' (from completed quests)'}
+                {specializationSource === 'quest' && ' (from quests and recipes)'}
               </span>
               <select
                 disabled={specializationSource === 'blizzard'}
